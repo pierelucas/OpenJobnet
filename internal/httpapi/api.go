@@ -38,6 +38,14 @@ func (a *API) apiMux() http.Handler {
 	mux.HandleFunc("PUT /api/cv/{id}", a.apiCVStructured)
 	mux.HandleFunc("POST /api/cv/{id}/use-original", a.apiCVOriginal)
 
+	mux.HandleFunc("GET /api/accounts", a.apiAccounts)
+	mux.HandleFunc("POST /api/accounts", a.apiAccountCreate)
+	mux.HandleFunc("PUT /api/accounts/{id}", a.apiAccountUpdate)
+	mux.HandleFunc("DELETE /api/accounts/{id}", a.apiAccountDelete)
+	mux.HandleFunc("PUT /api/accounts/{id}/secret", a.apiAccountSecret)
+	mux.HandleFunc("POST /api/accounts/{id}/test", a.apiAccountTest)
+	mux.HandleFunc("POST /api/queue/send", a.apiQueueSend)
+
 	mux.HandleFunc("GET /api/samples", a.apiSamples)
 	mux.HandleFunc("POST /api/samples", a.apiSamplesCreate)
 	mux.HandleFunc("DELETE /api/samples/{id}", a.apiSamplesDelete)

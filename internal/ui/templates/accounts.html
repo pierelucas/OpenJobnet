@@ -2,11 +2,59 @@
 <div class="Pagehead">
   <h1 class="Pagehead-title">Konten</h1>
 </div>
+
+<div class="Box mb-3">
+  <div class="Box-header"><h2 class="h5 mb-0">Konto verbinden</h2></div>
+  <div class="Box-body">
+    <form method="post" action="/accounts">
+      <div class="form-group"><label class="form-label" for="a-label">Name</label><input class="form-control input-block" id="a-label" name="label" required maxlength="120"></div>
+      <div class="form-group"><label class="form-label" for="a-host">SMTP-Host</label><input class="form-control input-block" id="a-host" name="host" required></div>
+      <div class="form-group"><label class="form-label" for="a-port">Port</label><input class="form-control input-block" id="a-port" name="port" type="number" value="587" min="1" max="65535" required></div>
+      <div class="form-group"><label class="form-label" for="a-user">Benutzer</label><input class="form-control input-block" id="a-user" name="username" required></div>
+      <div class="form-group"><label class="form-label" for="a-pass">Passwort</label><input class="form-control input-block" id="a-pass" name="password" type="password" autocomplete="new-password" required></div>
+      <div class="form-group"><label class="form-label" for="a-from">Absenderadresse</label><input class="form-control input-block" id="a-from" name="from_address" type="email" required></div>
+      <div class="form-group">
+        <label class="form-label" for="a-type">Postfachtyp</label>
+        <select class="form-control input-block" id="a-type" name="mailbox_type">
+          {{range .Data.Caps}}<option value="{{.Type}}">{{.Type}} — Vorschlag {{.Cap}}</option>{{end}}
+        </select>
+      </div>
+      <div class="form-group"><label class="form-label" for="a-cap">Tageslimit</label><input class="form-control input-block" id="a-cap" name="daily_cap" type="number" value="30" min="1" required></div>
+      <div class="form-group"><label class="form-label" for="a-interval">Mindestabstand in Sekunden</label><input class="form-control input-block" id="a-interval" name="min_interval_seconds" type="number" value="45" min="20" required></div>
+      <div class="form-group"><label class="form-label" for="a-imap">IMAP-Host (optional, für Bounces)</label><input class="form-control input-block" id="a-imap" name="imap_host"></div>
+      <div class="form-group"><label class="form-label" for="a-imap-port">IMAP-Port</label><input class="form-control input-block" id="a-imap-port" name="imap_port" type="number" value="993" min="0" max="65535"></div>
+      <button class="btn btn-primary" type="submit">Konto speichern</button>
+    </form>
+  </div>
+</div>
+
 <div class="Box">
+  <div class="Box-header"><h2 class="h5 mb-0">Vorhanden</h2></div>
+  {{if .Data.Accounts}}
+  <table class="Table">
+    <thead><tr><th>Name</th><th>Absender</th><th>Limit</th><th>Abstand</th><th></th></tr></thead>
+    <tbody>
+      {{range .Data.Accounts}}
+      <tr>
+        <td>{{.Label}}</td>
+        <td>{{.FromAddress}}</td>
+        <td>{{.DailyCap}}</td>
+        <td>{{.MinIntervalSeconds}} s</td>
+        <td class="text-right">
+          <form method="post" action="/accounts/{{.ID}}/test" class="d-inline"><button class="btn btn-sm" type="submit">Testen</button></form>
+          <form method="post" action="/accounts/{{.ID}}/send" class="d-inline"><button class="btn btn-sm" type="submit">Jetzt senden</button></form>
+          <form method="post" action="/accounts/{{.ID}}/delete" class="d-inline"><button class="btn btn-sm btn-danger" type="submit">Löschen</button></form>
+        </td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+  {{else}}
   <div class="blankslate">
     {{icon "mail"}}
     <h2 class="blankslate-heading">Kein Mailkonto</h2>
-    <p>Ein Konto ist SMTP plus optionales IMAP auf dasselbe Postfach. Gesendet wird immer nur ein Dialog zur Zeit.</p>
+    <p>Ohne Konto wird nichts versendet. IMAP ist optional und nur für Bounces nötig.</p>
   </div>
+  {{end}}
 </div>
 {{end}}

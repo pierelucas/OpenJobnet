@@ -14,6 +14,7 @@ import (
 	"github.com/pierelucas/SpamThatJob/internal/app"
 	"github.com/pierelucas/SpamThatJob/internal/document"
 	"github.com/pierelucas/SpamThatJob/internal/httpapi"
+	"github.com/pierelucas/SpamThatJob/internal/queue"
 	"github.com/pierelucas/SpamThatJob/internal/secret"
 	"github.com/pierelucas/SpamThatJob/internal/store"
 	"github.com/pierelucas/SpamThatJob/worker"
@@ -26,6 +27,7 @@ type Daemon struct {
 
 	store  *store.Store
 	app    *app.App
+	queue  *queue.Sender
 	token  string
 	api    *httpapi.API
 	worker *worker.Manager
@@ -100,8 +102,16 @@ func (d *Daemon) Run(ctx context.Context) error {
 		Renderer:    renderer,
 	}
 
+	d.queue = queue.New(st, secretsPath, nil)
+	d.queue.Log = log.Default()
+
+	if err := d.app.Recover(ctx); err != nil {
+		return fmt.Errorf("recover: %w", err)
+	}
+
 	d.api = &httpapi.API{
 		App:      d.app,
+		Queue:    d.queue,
 		Token:    d.token,
 		Version:  d.version,
 		Headless: d.Headless,

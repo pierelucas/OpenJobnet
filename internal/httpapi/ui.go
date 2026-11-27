@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/pierelucas/SpamThatJob/internal/app"
+	"github.com/pierelucas/SpamThatJob/internal/mail"
 	"github.com/pierelucas/SpamThatJob/internal/secret"
 	"github.com/pierelucas/SpamThatJob/internal/store"
 	"github.com/pierelucas/SpamThatJob/internal/ui"
@@ -40,6 +41,10 @@ func (a *API) uiMux() http.Handler {
 	mux.HandleFunc("GET /browser", a.browserPage)
 	mux.HandleFunc("POST /browser/reset", a.browserReset)
 	mux.HandleFunc("GET /accounts", a.accountsPage)
+	mux.HandleFunc("POST /accounts", a.accountsCreate)
+	mux.HandleFunc("POST /accounts/{id}/delete", a.accountsDelete)
+	mux.HandleFunc("POST /accounts/{id}/test", a.accountsTest)
+	mux.HandleFunc("POST /accounts/{id}/send", a.accountsSend)
 	mux.HandleFunc("GET /system", a.systemPage)
 	mux.HandleFunc("GET /settings", a.settingsPage)
 	mux.HandleFunc("POST /settings/sender", a.settingsSender)
@@ -373,8 +378,85 @@ func (a *API) browserReset(w http.ResponseWriter, r *http.Request) {
 	redirectMsg(w, r, "/browser", "Noch kein Profil vorhanden.", "error")
 }
 
+type accountsData struct {
+	Accounts []store.Account
+	Caps     []mail.Cap
+}
+
 func (a *API) accountsPage(w http.ResponseWriter, r *http.Request) {
-	_ = uiRender(w, "accounts", a.basePage(r, "Konten", "accounts"))
+	p := a.basePage(r, "Konten", "accounts")
+	list, err := a.App.Accounts(r.Context())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	p.Data = accountsData{Accounts: list, Caps: mail.Caps}
+	_ = uiRender(w, "accounts", p)
+}
+
+func (a *API) accountsCreate(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad form", http.StatusBadRequest)
+		return
+	}
+	port, _ := strconv.Atoi(r.FormValue("port"))
+	cap, _ := strconv.Atoi(r.FormValue("daily_cap"))
+	interval, _ := strconv.Atoi(r.FormValue("min_interval_seconds"))
+	imapPort, _ := strconv.Atoi(r.FormValue("imap_port"))
+	acc := store.Account{
+		Label:              strings.TrimSpace(r.FormValue("label")),
+		Host:               strings.TrimSpace(r.FormValue("host")),
+		Port:               port,
+		Username:           strings.TrimSpace(r.FormValue("username")),
+		FromAddress:        strings.TrimSpace(r.FormValue("from_address")),
+		MailboxType:        r.FormValue("mailbox_type"),
+		DailyCap:           cap,
+		MinIntervalSeconds: interval,
+		IMAPHost:           strings.TrimSpace(r.FormValue("imap_host")),
+		IMAPPort:           imapPort,
+		IMAPUsername:       strings.TrimSpace(r.FormValue("imap_username")),
+	}
+	if _, err := a.App.CreateAccount(r.Context(), acc, r.FormValue("password"), r.FormValue("imap_password")); err != nil {
+		redirectMsg(w, r, "/accounts", err.Error(), "error")
+		return
+	}
+	redirectMsg(w, r, "/accounts", "Konto gespeichert.", "success")
+}
+
+func (a *API) accountsDelete(w http.ResponseWriter, r *http.Request) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err := a.App.DeleteAccount(r.Context(), id); err != nil {
+		redirectMsg(w, r, "/accounts", err.Error(), "error")
+		return
+	}
+	redirectMsg(w, r, "/accounts", "Konto gelöscht.", "success")
+}
+
+func (a *API) accountsTest(w http.ResponseWriter, r *http.Request) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err := a.App.TestAccount(r.Context(), id); err != nil {
+		redirectMsg(w, r, "/accounts", "Verbindung fehlgeschlagen: "+err.Error(), "error")
+		return
+	}
+	redirectMsg(w, r, "/accounts", "Verbindung erfolgreich, keine Mail gesendet.", "success")
+}
+
+func (a *API) accountsSend(w http.ResponseWriter, r *http.Request) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if a.Queue == nil {
+		redirectMsg(w, r, "/accounts", "Queue ist nicht gestartet.", "error")
+		return
+	}
+	sent, err := a.Queue.SendOnce(r.Context(), id)
+	if err != nil {
+		redirectMsg(w, r, "/accounts", "Senden fehlgeschlagen: "+err.Error(), "error")
+		return
+	}
+	if !sent {
+		redirectMsg(w, r, "/accounts", "Nichts zu senden.", "success")
+		return
+	}
+	redirectMsg(w, r, "/accounts", "Eine Bewerbung wurde bearbeitet.", "success")
 }
 
 func (a *API) systemPage(w http.ResponseWriter, r *http.Request) {
