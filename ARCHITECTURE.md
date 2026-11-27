@@ -11,7 +11,7 @@ Stand: 2026-11-27. Dieses Dokument ist die verbindliche Spezifikation. Ein Bau d
 | Produkt | Lokaler Dienst. Sucht Stellen, erzeugt Bewerbungen, versendet Mail, bedient Portale mit menschlichem Handover. |
 | Gateway | Go. Ein Binary `spamthatjob`. Einziger Schreiber der Datenbank. |
 | Worker | Python. Camoufox für Portale, WeasyPrint für PDF. Kein Datenbankzugriff. |
-| UI | Vom Gateway ausgeliefert. Go-Templates plus kleine JS-Inseln. Keine SPA, kein Tauri, kein Electron. |
+| UI | Vom Gateway ausgeliefert. Go-Templates plus [Primer](https://primer.style/) Product UI als CSS. Keine SPA, kein Primer React, kein Tauri, kein Electron. |
 | MCP | `github.com/modelcontextprotocol/go-sdk/mcp`, Streamable HTTP, klassischer `initialize`. |
 | Speicher | SQLite, WAL, `modernc.org/sqlite`, ohne cgo. |
 | Mail | SMTP des eigenen Postfachs. Mehrere Konten, ein Versand zur Zeit. IMAP für Bounces. |
@@ -24,7 +24,7 @@ Stand: 2026-11-27. Dieses Dokument ist die verbindliche Spezifikation. Ein Bau d
 | Dedup | Einstellbare Spanne, Voreinstellung 90 Tage. Überlebt Löschen. |
 | Bind | Voreinstellung `127.0.0.1:47321`. |
 
-Verworfen und nicht wieder einführen: Rust oder C++ als Produktsprache, TypeScript-Gateway, TypeScript-SPA, Playwright als Portal-Browser, `page.pdf()` über Camoufox, Typst, OS-Keyring als kanonischer Geheimnisspeicher, Fingerabdruck-Rotation, `python -m camoufox server` als Handover, paralleles Senden über mehrere Konten, geratene E-Mail-Adressen, OCR aus `legacy/ocr_testing/`.
+Verworfen und nicht wieder einführen: Rust oder C++ als Produktsprache, TypeScript-Gateway, TypeScript-SPA, Primer React, Primer Brand, Laufzeit-CDN für CSS oder Icons, Playwright als Portal-Browser, `page.pdf()` über Camoufox, Typst, OS-Keyring als kanonischer Geheimnisspeicher, Fingerabdruck-Rotation, `python -m camoufox server` als Handover, paralleles Senden über mehrere Konten, geratene E-Mail-Adressen, OCR aus `legacy/ocr_testing/`.
 
 ## 2. Prozesse
 
@@ -106,6 +106,9 @@ assets/fonts/LiberationSans-Regular.ttf
 assets/fonts/LiberationSans-Bold.ttf
 assets/fonts/LiberationSans-Italic.ttf
 assets/fonts/LiberationSans-BoldItalic.ttf
+assets/primer/primer.css
+assets/primer/VERSION
+assets/octicons/*.svg
 prompts/cover-letter.md
 config.example.toml
 ```
@@ -650,6 +653,26 @@ Die manuelle Neusendung ist die einzige Aktion, die trotz Sperre einen Versuch a
 
 Eine Oberfläche, serverseitig gerendert, progressive Verbesserung nur dort, wo ein Template nicht reicht: noVNC-Insel, Auslastung per `fetch` alle 2 Sekunden, Formularbestätigungen. Kein zweites Frontend-Projekt.
 
+### 12.1 Primer
+
+Die Control-UI folgt [Primer Product UI](https://primer.style/product/). Brief- und Lebenslauf-PDFs bleiben DIN-Templates. Primer gilt dort nicht.
+
+Eingebunden wird die CSS-Fassung, nicht die React-Bibliothek. `@primer/css` ist im Wartungsmodus. Das ist akzeptiert, weil der Daemon keine SPA ist. Klassen und Markup stammen aus der vendorten Fassung `@primer/css@22.3.3` (`dist/primer.css`). Tokens kommen aus dieser Datei, nicht aus nachgebauten Hex-Werten. Icons sind SVG aus `@primer/octicons@19.43.0`, nur die benutzten Dateien. Beides liegt im Binary (`embed`). Kein `<link>` auf unpkg, jsDelivr oder primer.style zur Laufzeit. Kein `package.json` im Produktbaum, kein Node-Build des Daemons.
+
+`<html lang="de" data-color-mode="light" data-light-theme="light" data-dark-theme="dark">`. Ein Schalter im Kopf setzt `data-color-mode` und das Cookie `stj_color_mode` auf `light` oder `dark`. Voreinstellung `light`. Kein eigenes Farbsystem.
+
+Jede Seite nutzt das Primer-Seitenraster: Kopf mit Produktname, `UnderlineNav` für die Wege aus der Tabelle unten, eine `Pagehead`-Zeile, eine primäre `btn-primary`. Zerstören ist `btn-danger` in einem nativen `<dialog>` mit Primer-Overlay-Klassen, nicht `window.confirm`. Leere Listen sind `blankslate`. Fehler sind `flash flash-error`. `needs_human` ist `flash flash-warn` und verdrängt die primäre Aktion. Tabellen sind Primer-Tabellen. Formulare sind `form-group` plus `form-control`. Das Tageslimit ist eine Primer-`Progress`. Moduswahl ist eine `BtnGroup` aus Radios. Status ist ein `State` oder `Label`, nicht eine eigene Farbklasse.
+
+| Status | Darstellung |
+|---|---|
+| `ready`, `sent`, `running` | `State--open` |
+| `queued`, `drafting`, `paused`, `found` | `Label--attention` |
+| `failed`, `bounced`, `cancelled` | `State--closed` |
+| `needs_human`, `uncertain` | `flash-warn` plus `State` |
+| `blocked`, `skipped`, `needs_contact` | `Label` neutral |
+
+Keine Utility-Klasse aus dem Kopf erfinden, wenn Primer eine hat. Eigene CSS-Datei nur für die noVNC-Fläche (`height`, `min-height`). Keine Schrift, kein Radius, kein Grau daneben. Fokusringe von Primer bleiben. Die Oberfläche bleibt deutsch. Primer liefert das Aussehen, nicht die Begriffe.
+
 Jede Ansicht hat eine primäre Aktion. Zerstören verlangt eine Bestätigung. Der Laufstatus ist auf jeder Seite sichtbar. Ein `needs_human` verdrängt die primäre Aktion durch den Link zum Handover. Fehlertexte kommen aus `error`, nicht aus einer zweiten Quelle.
 
 | Pfad | Inhalt |
@@ -835,6 +858,8 @@ Ein Schritt gilt als fertig, wenn die zugehörigen Akzeptanzkriterien in §19 f�
 - Log-Datei einer erfolgreichen Bewerbung enthält nicht den Brieftext und nicht das SMTP-Passwort.
 - Portalliste enthält `arbeitsagentur` und kein Portal ohne Adapter.
 - UI bietet keine Felder für WebGL, Fingerabdruck oder Captcha-Parameter.
+- Jede Control-UI-Seite lädt `/assets/primer.css` aus dem Binary, nicht von einem CDN. Das HTML hat `data-color-mode`. Tabellen, primäre Aktion und Fehler nutzen die Klassen aus §12.1.
+- Templates enthalten weder `@primer/react` noch `unpkg.com` noch `jsdelivr`. Brief-PDFs enthalten keine Primer-Klassen.
 
 ## 20. Legacy
 

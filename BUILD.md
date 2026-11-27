@@ -13,7 +13,7 @@ Ein Schritt ist fertig, wenn seine Tests grün sind und die genannten §19-Punkt
 - Geheimnisse nur `internal/secret`. GET-Antworten und Logs ohne Passwort, Bearer, Cookie, Brieftext, Handover-Eingabe.
 - SMTP-Client: `github.com/wneessen/go-mail`. IMAP: `github.com/emersion/go-imap`. Kein SES-Typ anlegen.
 - Worker spricht HTTP, nicht stdin-RPC. Nur `/render` bis Schritt 6. `page.pdf` darf im Worker nicht vorkommen.
-- UI: `html/template`, `embed`. JS nur noVNC, Metrics-Poll, Bestätigungen.
+- UI: `html/template`, `embed`, Primer CSS. JS nur noVNC, Metrics-Poll, Farbmodus-Cookie, Bestätigungen. Kein `@primer/react`, kein CDN.
 - Konflikt in der Spec: Handover-Seite ist `/handover/{job_id}` (§12), nicht zusätzlich `/handover/{id}/view`. Websocket bleibt `/handover/{job_id}/ws`.
 - Subcommand nur `spamthatjob daemon [--headless]`. Kein CLI, das SQLite öffnet.
 - Token nie auf stdout oder in Log. Login-Form nimmt den Inhalt von `mcp.token` entgegen.
@@ -51,7 +51,9 @@ Fertig: §19 Punkte Legacy-String, Port belegt, Secrets-Modus, Health unter `--h
 
 Dateien:
 
-- `internal/httpapi/ui.go`, `internal/ui/templates/*.html`
+- `internal/httpapi/ui.go`, `internal/ui/templates/*.html`, `internal/ui/layout.html`
+- `assets/primer/primer.css`, `assets/primer/VERSION`
+- `assets/octicons/*.svg`
 - `internal/document/render.go`, `internal/document/llm.go`
 - `internal/app/settings.go`, `internal/app/documents.go`
 - `templates/letter/din5008-a.html`, `din5008-b.html`, `plain.html`, `templates/cv/default.html`
@@ -62,6 +64,17 @@ Dateien:
 Worker dieser Stufe: nur `POST /render`. Body `{html_path, pdf_path, fonts_dir}`. WeasyPrint, A4, `@font-face` nur aus `fonts_dir`. Enthält das HTML `http:`, `https:`, `<script`, `<iframe` → 400, kein PDF. Prozessliste während des Aufrufs ohne `camoufox`. `requirements.txt` pinnt `weasyprint` exakt. Camoufox noch nicht installieren.
 
 Daemon startet den Worker wie §9.1, aber das Binary ist dieser Rumpf. `READY`-Zeile lesen, Token setzen, bei Exit neu starten mit Backoff, nicht parallel.
+
+Primer einmalig vendorn, dann `node_modules` und `package.json` löschen. Commit nur die genannten Dateien.
+
+```
+npm pack @primer/css@22.3.3
+npm pack @primer/octicons@19.43.0
+```
+
+Aus dem CSS-Paket `dist/primer.css` nach `assets/primer/primer.css`. `VERSION` enthält die zwei Versionszeilen. Aus Octicons nur diese SVG nach `assets/octicons/`: `home`, `search`, `mail`, `file`, `gear`, `browser`, `server`, `alert`, `check`, `x`, `play`, `pause`, `stop`, `trash`, `download`, `person`, `book`. Keine weiteren Icons, kein React-Entry.
+
+`layout.html` bindet `/assets/primer.css` per `embed` ein. `<html lang="de" data-color-mode="light" data-light-theme="light" data-dark-theme="dark">`. Kopfschalter schreibt Cookie `stj_color_mode` und setzt das Attribut, ohne Reload-Pflicht. Shell ist `UnderlineNav` plus `Pagehead`. Eine `btn-primary` pro Seite. Markup und Statusfarben exakt ARCHITECTURE §12.1. Eigene CSS-Datei nur `internal/ui/handover.css` für die noVNC-Höhe.
 
 UI-Login: `POST /login` mit Bearer setzt Cookie `stj_session` (HttpOnly, SameSite=Lax, Secure nur wenn Bind nicht loopback). Seiten aus §12 außer Handover und System: Gerüst mit Laufstatus-Leiste (noch „kein Lauf“).
 
@@ -80,7 +93,9 @@ Vorschau `GET /documents/letters/preview.pdf` und CV-Vorschau sind das Artifact-
 
 409 `sender_incomplete` wenn Name, Straße, PLZ, Ort, E-Mail oder Ort-der-Datumszeile leer. 409 `cv_missing` wenn erzeugt werden soll und `active_cv_id` NULL ist. Erzeugen selbst kommt in Schritt 5. Hier den Check als Funktion `app.RequireReadyToDraft` anlegen und von der Vorschau des Briefs nicht verlangen.
 
-Fertig: §19 Vorschau-SHA, Formwechsel ohne LLM, `page.pdf` abwesend, 409 Absender, WeasyPrint startet kein Camoufox.
+Test: Templates und Go ohne `unpkg.com`, `jsdelivr`, `@primer/react`. Jede Seite enthält `data-color-mode` und `primer.css`. Brief-Templates enthalten keine Klasse `btn` oder `flash`.
+
+Fertig: §19 Vorschau-SHA, Formwechsel ohne LLM, `page.pdf` abwesend, 409 Absender, WeasyPrint startet kein Camoufox, Primer-Klassen und kein CDN.
 
 ## 3. SMTP, Claim, Queue
 
@@ -182,7 +197,7 @@ Export: `{data}/exports/{utc}.zip`, `applications.csv` plus beide PDFs. `GET /ex
 
 Logs §17: Rotation 10 MB, drei Dateien. Test schreibt eine erfolgreiche Claim-Strecke gegen den Test-SMTP und prüft, dass `gateway.log` weder Brieftext noch Passwort enthält.
 
-UI-Abschluss: jede Seite aus §12 hat eine primäre Aktion, Laufstatus, Handover-Link wenn `needs_human`. Keine Felder für WebGL, Fingerabdruck, Captcha-Parameter, Resend, Brevo. Postfach-Hinweistexte aus `internal/mail/caps.go`. Token-Pfad anzeigen, Token nicht. OpenCode-Snippet aus §3 kopierbar, mit `{env:SPAMTHATJOB_MCP_TOKEN}`.
+UI-Abschluss: jede Seite aus §12 hat eine primäre `btn-primary`, Laufstatus, `flash-warn` mit Handover-Link wenn `needs_human`. Leere Listen `blankslate`. Löschen über `<dialog>`, nicht `window.confirm`. Keine Felder für WebGL, Fingerabdruck, Captcha-Parameter, Resend, Brevo. Postfach-Hinweistexte aus `internal/mail/caps.go`. Token-Pfad anzeigen, Token nicht. OpenCode-Snippet aus §3 kopierbar, mit `{env:SPAMTHATJOB_MCP_TOKEN}`. Keine zweite Farb- oder Schriftpalette.
 
 `config.example.toml` exakt §16. README um einen Satz auf dieses Dokument ergänzen, sonst nichts an der Architektur ändern.
 
@@ -190,4 +205,4 @@ Fertig: restliche §19-Punkte, insbesondere Log-Reinheit, Portalliste, UI-Felder
 
 ## Nicht bauen
 
-SES, Resend, Brevo, zweites Portal, Mail-Client, PDF-Editor, Nutzer-CSS, Fingerabdruck-Felder, Captcha-Löser, zusammengefügte PDF, parallele Konten, Keyring, zweiter DB-Schreiber, Token im Log.
+SES, Resend, Brevo, zweites Portal, Mail-Client, PDF-Editor, Nutzer-CSS, Fingerabdruck-Felder, Captcha-Löser, zusammengefügte PDF, parallele Konten, Keyring, zweiter DB-Schreiber, Token im Log, Primer React, Primer Brand, CSS-CDN, eigenes Farbsystem neben Primer.
