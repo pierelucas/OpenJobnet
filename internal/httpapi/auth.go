@@ -6,6 +6,8 @@ import (
 	"sync"
 
 	"github.com/pierelucas/SpamThatJob/internal/app"
+	"github.com/pierelucas/SpamThatJob/internal/handover"
+	"github.com/pierelucas/SpamThatJob/internal/metrics"
 	"github.com/pierelucas/SpamThatJob/internal/queue"
 	"github.com/pierelucas/SpamThatJob/internal/run"
 	"github.com/pierelucas/SpamThatJob/internal/secret"
@@ -17,6 +19,9 @@ type API struct {
 	App      *app.App
 	Queue    *queue.Sender
 	Runner   *run.Runner
+	MCP      http.Handler
+	Metrics  *metrics.Sampler
+	Handover *handover.Manager
 	Token    string
 	Version  string
 	Headless bool
@@ -40,6 +45,9 @@ func (a *API) Router() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /assets/primer.css", a.primerCSS)
 	mux.HandleFunc("GET /assets/icons/{name}", a.icon)
+	if novnc, err := a.novncFS(); err == nil {
+		mux.Handle("GET /assets/novnc/", novnc)
+	}
 
 	mux.HandleFunc("GET /login", a.loginPage)
 	mux.HandleFunc("POST /login", a.login)
@@ -49,7 +57,11 @@ func (a *API) Router() http.Handler {
 		mux.Handle("/", a.requireSession(a.uiMux()))
 	}
 	mux.Handle("/api/", a.authenticate(a.apiMux()))
-	mux.Handle("/mcp", a.authenticate(http.NotFoundHandler()))
+	if a.MCP != nil {
+		mux.Handle("/mcp", a.authenticate(a.MCP))
+	} else {
+		mux.Handle("/mcp", a.authenticate(http.NotFoundHandler()))
+	}
 	return mux
 }
 

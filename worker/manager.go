@@ -30,6 +30,15 @@ func (m *Manager) Render(ctx context.Context, htmlPath, pdfPath, fontsDir string
 	return m.proc.Render(ctx, htmlPath, pdfPath, fontsDir)
 }
 
+func (m *Manager) PID() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.proc == nil || m.proc.cmd == nil || m.proc.cmd.Process == nil {
+		return 0
+	}
+	return m.proc.cmd.Process.Pid
+}
+
 func (m *Manager) Alive() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()

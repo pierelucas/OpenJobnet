@@ -1,2 +1,5 @@
 weasyprint==70.0
 pytest==9.2.0
+# Camoufox wird beim Einrichten gepinnt. Es bringt die passende
+# Playwright-Fassung mit. Kein camoufox-js.
+camoufox

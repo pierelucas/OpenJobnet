@@ -16,11 +16,15 @@
 
 <div class="Box">
   {{if .Data.Rows}}
+  <div class="Box-body">
+    <button class="btn btn-sm" type="button" onclick="exportSelected()">Auswahl exportieren</button>
+  </div>
   <table class="Table">
-    <thead><tr><th>Stelle</th><th>Empfänger</th><th>Status</th><th>Versuche</th><th>Fehler</th><th></th></tr></thead>
+    <thead><tr><th></th><th>Stelle</th><th>Empfänger</th><th>Status</th><th>Versuche</th><th>Fehler</th><th></th></tr></thead>
     <tbody>
       {{range .Data.Rows}}
       <tr>
+        <td><input type="checkbox" name="ids" value="{{.ID}}" aria-label="Auswählen"></td>
         <td><strong>{{.Title}}</strong><br><span class="color-fg-muted">{{.Company}}</span></td>
         <td>{{.ToEmail}}</td>
         <td>
@@ -41,6 +45,21 @@
       {{end}}
     </tbody>
   </table>
+  <script>
+    function exportSelected() {
+      var ids = Array.from(document.querySelectorAll('input[name=ids]:checked')).map(function (x) { return x.value; });
+      if (ids.length === 0) { return; }
+      var f = document.createElement("form");
+      f.method = "post";
+      f.action = "/applications/export";
+      ids.forEach(function (id) {
+        var i = document.createElement("input");
+        i.type = "hidden"; i.name = "ids"; i.value = id; f.appendChild(i);
+      });
+      document.body.appendChild(f);
+      f.submit();
+    }
+  </script>
   {{else}}
   <div class="blankslate">
     {{icon "mail"}}

@@ -6,7 +6,7 @@ Ein Schritt ist fertig, wenn seine Tests grün sind und die genannten §19-Punkt
 
 ## Sperren
 
-- Modul `github.com/pierelucas/SpamThatJob`. Go 1.23. Router `net/http.ServeMux`. Kein Gin, Echo, Tauri, SPA, Resend, Brevo, Typst, Keyring, `camoufox-js`.
+- Modul `github.com/pierelucas/SpamThatJob`. Go 1.26. Router `net/http.ServeMux`. Kein Gin, Echo, Tauri, SPA, Resend, Brevo, Typst, Keyring, `camoufox-js`.
 - Einziger DB-Schreiber: `internal/store.Store`, eine `*sql.DB`, WAL, `busy_timeout=5000`, FK an. Nicht exportieren. Kein zweites `sql.Open` auf `spamthatjob.db`.
 - Statuswechsel nur über `internal/app.Transition`. Schreibt `events` in derselben Transaktion. Kein rohes `UPDATE … status` außerhalb.
 - Geschäftslogik nur in `internal/app`. `internal/httpapi` und `internal/mcp` rufen sie auf und bilden Körper ab. Nichts anderes.
@@ -206,3 +206,26 @@ Fertig: restliche §19-Punkte, insbesondere Log-Reinheit, Portalliste, UI-Felder
 ## Nicht bauen
 
 SES, Resend, Brevo, zweites Portal, Mail-Client, PDF-Editor, Nutzer-CSS, Fingerabdruck-Felder, Captcha-Löser, zusammengefügte PDF, parallele Konten, Keyring, zweiter DB-Schreiber, Token im Log, Primer React, Primer Brand, CSS-CDN, eigenes Farbsystem neben Primer.
+
+## Umsetzungsstand
+
+Gebaut und mit `go test ./...`, `pytest worker` sowie einem Lauf gegen den echten Daemon geprüft:
+
+- Schritt 1: Daemon, SQLite-Schema, Geheimnisdatei, Token, Auth, Health, Port belegt.
+- Schritt 2: Primer-UI, Login, Absender, Lebenslauf hochladen und strukturieren, DIN-Vorlagen, WeasyPrint-Worker, Vorschau aus demselben Druckpfad.
+- Schritt 3: SMTP-Konten, Claim mit Message-Id vor dem Dialog, Tageslimit, Single-Flight, Fehler und `uncertain`, Recovery.
+- Schritt 4: IMAP-DSN-Parser, Bounce-Status, manuelles Neuversenden mit neuer Dedup-Zeile.
+- Schritt 5: Arbeitsagentur-Suche, Kanalwahl, Dedup, Sprachmodell, Entwurf mit zwei PDFs, Modi search/generate/full_auto.
+- Schritt 6 (teilweise): Portal-Worker mit Camoufox-Sitzung, Login/Captcha-Erkennung, VNC-Start, noVNC-Seite, Websocket-Proxy.
+- Schritt 7: MCP mit Streamable HTTP, Bearer, zwölf Werkzeugen und der verbindlichen Instruktion.
+- Schritt 8: Speicher- und Lastanzeige, Export-ZIP, Logrotation, Browser-Reset-Bestätigung.
+
+Offen und bewusst nicht vorgetäuscht:
+
+- Die Arbeitsagentur-Detailseite wird noch nicht automatisch über den Worker angereichert. Ohne veröffentlichte E-Mail bleibt eine Stelle `needs_contact`. Der Portal-Worker ist vorhanden, aber der Enrich-Aufruf aus dem Runner fehlt.
+- `jobs_enrich` ist deshalb nicht als MCP-Werkzeug registriert.
+- Der Handover wird nicht automatisch aus einem Worker-Status gestartet. VNC, Proxy und Seite sind vorhanden; der Aufruf von `handover.Manager.Start` aus dem Portal-Status fehlt.
+- Camoufox ist in dieser Umgebung nicht installiert. Der Portal-Pfad ist deshalb ungetestet; `pytest` deckt nur den Druck ab.
+- Browser-Profile, Proxy-Verwaltung und KontenBearbeitung sind als UI-Gerüst vorhanden, aber nicht vollständig mit Formularen hinterlegt.
+- Die CSV im Export lässt `gesendet` leer, weil `applications.sent_at` nicht in `store.Application` gespiegelt ist.
+

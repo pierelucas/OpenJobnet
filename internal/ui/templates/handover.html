@@ -2,7 +2,34 @@
 <div class="Pagehead">
   <h1 class="Pagehead-title">Handover</h1>
 </div>
-<div class="flash flash-warn mb-3">Anmeldung oder Captcha. Arbeite im Fenster und klicke danach auf Weiter.</div>
+
+{{if .Data.Active}}
+<div class="flash flash-warn mb-3">
+  {{if eq .Data.Reason "login"}}Anmeldung erforderlich.{{else if eq .Data.Reason "captcha"}}Captcha im Fenster lösen.{{else}}Menschliche Eingabe erforderlich.{{end}}
+  Arbeite in der Ansicht und klicke danach auf Weiter.
+</div>
 <div class="stj-handover" id="screen"></div>
-<button class="btn btn-primary mt-3" type="button" onclick="location.reload()">Weiter</button>
+<form method="post" action="/handover/{{.Data.JobID}}/continue" class="mt-3">
+  <button class="btn btn-primary" type="submit">Weiter</button>
+</form>
+<script type="module">
+  import RFB from "/assets/novnc/core/rfb.js";
+  const target = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/handover/{{.Data.JobID}}/ws";
+  try {
+    const rfb = new RFB(document.getElementById("screen"), target);
+    rfb.scaleViewport = true;
+    rfb.resizeSession = false;
+  } catch (e) {
+    document.getElementById("screen").textContent = "Ansicht nicht verfügbar.";
+  }
+</script>
+{{else}}
+<div class="Box">
+  <div class="blankslate">
+    {{icon "browser"}}
+    <h2 class="blankslate-heading">Kein aktiver Handover</h2>
+    <p>Ein Portal-Auftrag wechselt hierher, wenn eine Anmeldung oder ein Captcha gelöst werden muss.</p>
+  </div>
+</div>
+{{end}}
 {{end}}

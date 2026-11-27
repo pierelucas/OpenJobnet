@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -13,8 +14,12 @@ import (
 
 	"github.com/pierelucas/SpamThatJob/internal/app"
 	"github.com/pierelucas/SpamThatJob/internal/document"
+	"github.com/pierelucas/SpamThatJob/internal/handover"
 	"github.com/pierelucas/SpamThatJob/internal/httpapi"
 	"github.com/pierelucas/SpamThatJob/internal/imap"
+	"github.com/pierelucas/SpamThatJob/internal/logging"
+	mcpserver "github.com/pierelucas/SpamThatJob/internal/mcp"
+	"github.com/pierelucas/SpamThatJob/internal/metrics"
 	"github.com/pierelucas/SpamThatJob/internal/queue"
 	"github.com/pierelucas/SpamThatJob/internal/run"
 	"github.com/pierelucas/SpamThatJob/internal/secret"
@@ -63,6 +68,11 @@ func (d *Daemon) Run(ctx context.Context) error {
 		return err
 	}
 	d.token = token
+
+	if rot, err := logging.New(filepath.Join(d.cfg.DataDir, "logs", "gateway.log"), 10<<20); err == nil {
+		log.SetOutput(io.MultiWriter(os.Stdout, rot))
+		defer rot.Close()
+	}
 
 	dbPath := filepath.Join(d.cfg.DataDir, "spamthatjob.db")
 	st, err := store.Open(ctx, dbPath)
@@ -123,10 +133,19 @@ func (d *Daemon) Run(ctx context.Context) error {
 		Log:    log.Default(),
 	}
 
+	mcpServer := mcpserver.New(d.app, d.queue, runner, d.version)
+
+	sampler := &metrics.Sampler{DataDir: d.cfg.DataDir, GatewayPID: os.Getpid(), WorkerPID: d.worker.PID}
+	handoverManager := &handover.Manager{}
+	defer handoverManager.Stop()
+
 	d.api = &httpapi.API{
 		App:      d.app,
 		Queue:    d.queue,
 		Runner:   runner,
+		MCP:      mcpServer.Handler(),
+		Metrics:  sampler,
+		Handover: handoverManager,
 		Token:    d.token,
 		Version:  d.version,
 		Headless: d.Headless,

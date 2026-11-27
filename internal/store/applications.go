@@ -77,6 +77,30 @@ func (s *Store) SetApplicationBody(ctx context.Context, id int64, html, text str
 	return err
 }
 
+func (s *Store) Unqueue(ctx context.Context, id int64) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	now := time.Now().UTC().Format(time.RFC3339)
+	res, err := tx.ExecContext(ctx,
+		`UPDATE applications SET status='drafted', smtp_account_id=NULL, queued_at=NULL, updated_at=?
+		  WHERE id=? AND status='queued'`, now, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return ErrConflict
+	}
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO events (at, entity, entity_id, from_status, to_status, reason, actor)
+		 VALUES (?, 'application', ?, 'queued', 'drafted', 'unqueued', 'agent')`, now, id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 func (s *Store) MaxAttempt(ctx context.Context, jobID int64) (int, error) {
 	var n sql.NullInt64
 	err := s.db.QueryRowContext(ctx, `SELECT MAX(attempt) FROM applications WHERE job_id=?`, jobID).Scan(&n)

@@ -3,5 +3,5 @@ package assets
 
 import "embed"
 
-//go:embed primer/primer.css octicons/*.svg fonts/*.ttf
+//go:embed primer/primer.css octicons/*.svg fonts/*.ttf novnc
 var FS embed.FS

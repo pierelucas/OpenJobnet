@@ -33,7 +33,9 @@ func (a *API) apiMux() http.Handler {
 	mux.HandleFunc("POST /api/runs/{id}/{action}", a.apiRunAction)
 	mux.HandleFunc("GET /api/applications", a.apiApplications)
 	mux.HandleFunc("POST /api/applications/{id}/resend", a.apiResend)
-	mux.HandleFunc("GET /api/handover", a.apiHandover)
+	mux.HandleFunc("POST /api/applications/export", a.apiExport)
+	mux.HandleFunc("GET /api/handover", a.apiHandoverActive)
+	mux.HandleFunc("POST /api/handover/{job_id}/continue", a.apiHandoverContinue)
 	mux.HandleFunc("GET /api/metrics", a.apiMetrics)
 	mux.HandleFunc("GET /api/storage", a.apiStorage)
 
@@ -205,22 +207,6 @@ func (a *API) apiJob(w http.ResponseWriter, r *http.Request) {
 	}
 	contacts, _ := a.App.Store.Contacts(r.Context(), id)
 	writeJSON(w, http.StatusOK, map[string]any{"job": job, "contacts": contacts})
-}
-
-func (a *API) apiHandover(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, nil)
-}
-
-func (a *API) apiMetrics(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{
-		"host":    map[string]any{"cpu_percent": 0, "mem_used_bytes": 0, "mem_total_bytes": 0, "disk_used_bytes": 0, "disk_total_bytes": 0},
-		"gateway": map[string]any{"rss_bytes": 0},
-		"worker":  map[string]any{"rss_bytes": 0, "running": false},
-	})
-}
-
-func (a *API) apiStorage(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"db": 0, "profiles": 0, "artifacts": 0, "exports": 0, "other": 0})
 }
 
 func (a *API) apiCVs(w http.ResponseWriter, r *http.Request) {
