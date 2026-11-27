@@ -1,0 +1,841 @@
+# SpamThatJob — Architektur
+
+Stand: 2026-11-27. Dieses Dokument ist die verbindliche Spezifikation. Ein Bau darf Entscheidungen hier nicht erneut öffnen. Fehlt eine Angabe, gilt die näherliegende Auslegung dieses Textes, nicht der Code in `legacy/`.
+
+`legacy/` ist der abgebrochene Prototyp. Er wird nicht importiert, nicht verlängert und nicht als Modulgrenze benutzt. Session-Cookies und Header aus `legacy/config.py` sind verboten.
+
+## 1. Entscheidungen
+
+| Thema | Entscheidung |
+|---|---|
+| Produkt | Lokaler Dienst. Sucht Stellen, erzeugt Bewerbungen, versendet Mail, bedient Portale mit menschlichem Handover. |
+| Gateway | Go. Ein Binary `spamthatjob`. Einziger Schreiber der Datenbank. |
+| Worker | Python. Camoufox für Portale, WeasyPrint für PDF. Kein Datenbankzugriff. |
+| UI | Vom Gateway ausgeliefert. Go-Templates plus kleine JS-Inseln. Keine SPA, kein Tauri, kein Electron. |
+| MCP | `github.com/modelcontextprotocol/go-sdk/mcp`, Streamable HTTP, klassischer `initialize`. |
+| Speicher | SQLite, WAL, `modernc.org/sqlite`, ohne cgo. |
+| Mail | SMTP des eigenen Postfachs. Mehrere Konten, ein Versand zur Zeit. IMAP für Bounces. |
+| Nicht-Absender | Resend und Brevo sind ausgeschlossen. |
+| Brief | Kanonisch HTML. Anhang ist PDF, erzeugt vor dem SMTP-Dialog. |
+| Lebenslauf | Hochgeladene PDF unverändert, solange sie nicht bearbeitet wird. Bearbeiten ist eine gegliederte Fassung, dieselbe Druckstrecke. |
+| Anhänge | Zwei Dateien. Nie eine verschmolzene PDF. |
+| Browser | Ein Camoufox, ein Profil, eine Sperre. Handover nur in `/`. |
+| Captcha | Wird nicht gelöst, nicht erkannt zum Zweck des Umgehens, nicht an den Agenten gegeben. |
+| Dedup | Einstellbare Spanne, Voreinstellung 90 Tage. Überlebt Löschen. |
+| Bind | Voreinstellung `127.0.0.1:47321`. |
+
+Verworfen und nicht wieder einführen: Rust oder C++ als Produktsprache, TypeScript-Gateway, TypeScript-SPA, Playwright als Portal-Browser, `page.pdf()` über Camoufox, Typst, OS-Keyring als kanonischer Geheimnisspeicher, Fingerabdruck-Rotation, `python -m camoufox server` als Handover, paralleles Senden über mehrere Konten, geratene E-Mail-Adressen, OCR aus `legacy/ocr_testing/`.
+
+## 2. Prozesse
+
+Es gibt genau zwei langlebige Prozesse.
+
+1. `spamthatjob daemon` besitzt SQLite, Queue, SMTP, IMAP, HTTP, MCP und die Control-UI. Nur dieser Prozess schreibt die Datenbank. CLI, UI und MCP sind Clients dieses Prozesses. Ein zweiter Schreiber ist ein Fehler.
+2. Der Python-Worker wird vom Daemon gestartet und beendet. Er hält das Camoufox-Profil und druckt PDF. Er öffnet die Datenbank nicht.
+
+Kein weiterer Dienst. Kein Prometheus, kein separates VNC-Produkt, kein zweites Binary für die UI.
+
+### 2.1 Listener
+
+Ein Listener. Voreinstellung `127.0.0.1:47321`. Port und Bind stehen in der Prozesskonfiguration, nicht in der Datenbank.
+
+| Pfad | Rolle |
+|---|---|
+| `/` | Control-UI. Fällt unter `--headless` weg. |
+| `/api/` | JSON-API. Bleibt unter `--headless`. |
+| `/mcp` | MCP Streamable HTTP. Bleibt unter `--headless`. |
+| `/handover/{id}/view` | noVNC-Seite, nur bei `needs_human`. |
+| `/handover/{id}/ws` | Websocket-Proxy auf das lokale VNC. Nicht öffentlich gebunden. |
+
+`--headless` bedeutet: `/` und die Handover-Seiten werden nicht ausgeliefert. API und MCP bleiben. Ein Handover ist dann unmöglich, betroffene Aufträge bleiben `needs_human`. Ein virtueller Bildschirm ohne erreichbare `/`-Ansicht ist kein Handover.
+
+Ist der Port belegt, startet der Daemon nicht. Kein Ausweichen auf `0.0.0.0`.
+
+Erreichbarkeit eines headless Servers ist ein SSH-Tunnel oder ein explizit gesetztes Bind mit demselben Login wie die UI. Ein offener Port ohne Authentifizierung ist verboten. Der VNC-Port wird nie veröffentlicht. Nur der Daemon spricht mit ihm, nur auf `127.0.0.1`.
+
+### 2.2 Verzeichnisse
+
+Laufzeitdaten liegen außerhalb des Repos.
+
+| Pfad | Inhalt | Rechte |
+|---|---|---|
+| `~/.config/spamthatjob/config.toml` | Bind, Port, Datenpfad, Python-Interpreter | 0640 |
+| `~/.local/share/spamthatjob/` | Datenwurzel, wenn `data_dir` leer ist | 0700 |
+| `{data}/spamthatjob.db` | SQLite | 0600 |
+| `{data}/secrets.json` | SMTP-, IMAP-, Proxy-, LLM-Geheimnisse | 0600 |
+| `{data}/mcp.token` | Bearer für API und MCP | 0600 |
+| `{data}/profiles/{id}/` | Camoufox-Profil | 0700 |
+| `{data}/artifacts/{application_id}/` | PDFs | 0700 |
+| `{data}/exports/` | Export-ZIPs | 0700 |
+| `{data}/fonts/` | Kopie der mitgelieferten Schrift, vom Render gelesen | 0755 |
+| `{data}/logs/` | Gateway- und Worker-Log, ohne Körper, ohne Geheimnisse, ohne Handover-Eingaben | 0700 |
+
+`XDG_CONFIG_HOME` und `XDG_DATA_HOME` gelten, wenn gesetzt.
+
+### 2.3 Zielbaum beim Bau
+
+Diese Pfade existieren beim Schreiben dieses Dokuments nicht. Der Bau legt sie an. Nichts davon importiert `legacy/`.
+
+```
+cmd/spamthatjob/main.go
+internal/daemon/
+internal/store/
+internal/mail/
+internal/imap/
+internal/queue/
+internal/run/
+internal/source/
+internal/source/arbeitsagentur/
+internal/document/
+internal/handover/
+internal/httpapi/
+internal/mcp/
+internal/ui/
+internal/metrics/
+internal/secret/
+worker/spamthatjob_worker.py
+worker/portal.py
+worker/print.py
+worker/requirements.txt
+templates/letter/din5008-a.html
+templates/letter/din5008-b.html
+templates/letter/plain.html
+templates/cv/default.html
+templates/ui/
+assets/fonts/LiberationSans-Regular.ttf
+assets/fonts/LiberationSans-Bold.ttf
+assets/fonts/LiberationSans-Italic.ttf
+assets/fonts/LiberationSans-BoldItalic.ttf
+prompts/cover-letter.md
+config.example.toml
+```
+
+Go-Modulpfad: `github.com/pierelucas/SpamThatJob`.
+
+Worker-Abhängigkeiten, gepinnt in `worker/requirements.txt`: `camoufox`, `playwright` in der von dieser Camoufox-Version verlangten Fassung, `weasyprint`. Kein `camoufox-js`. Der Daemon startet `{data}/worker-venv/bin/python` wenn vorhanden, sonst den in `config.toml` gesetzten Interpreter.
+
+## 3. Authentifizierung
+
+Ein Geheimnis, zwei Präsentationen.
+
+- UI: Cookie `stj_session`, HttpOnly, SameSite=Lax, Secure nur wenn das Bind nicht loopback ist. Gesetzt nach Vorlage des Bearer.
+- API und MCP: `Authorization: Bearer {token}`.
+- Token entsteht beim ersten Start, 32 Byte, hex, Datei `mcp.token`, Modus 0600. Drehen in der UI schreibt eine neue Datei und entwertet alte Cookies.
+
+OpenCode spricht MCP nicht mit Cookie. Ausschnitt, den die UI kopierbar anzeigt. Das Token steht nicht in der OpenCode-Konfiguration, nur in der Umgebung `SPAMTHATJOB_MCP_TOKEN`.
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "spamthatjob": {
+        "type": "remote",
+        "url": "http://127.0.0.1:47321/mcp",
+        "oauth": false,
+        "headers": {
+          "Authorization": "Bearer {env:SPAMTHATJOB_MCP_TOKEN}"
+        }
+      }
+    }
+  }
+}
+```
+
+`oauth: false` ist Pflicht. Handshake ist der klassische `initialize`, damit der Client mit Protokoll `legacy` verbindet. Servername `spamthatjob`. Werkzeuge heißen danach `spamthatjob_{tool}`.
+
+Die Session-Id aus `_meta["ai.opencode/sessionID"]` wird an Schreibaufrufen gespeichert. Sie authentifiziert nicht.
+
+## 4. Datenmodell
+
+SQLite, WAL, `busy_timeout` 5000 ms, genau eine Verbindung mit Schreibrecht im Daemon. Fremdschlüssel an.
+
+Zeitstempel sind UTC, RFC3339 in der API, `TEXT` in SQLite. Geldbeträge gibt es nicht.
+
+### 4.1 `portals`
+
+Keine freie Liste. Zeilen entstehen aus dem Code-Register beim Start, per Upsert auf `id`. Ein Portal ohne Adapter erscheint nicht.
+
+| Spalte | Typ | Constraint |
+|---|---|---|
+| `id` | TEXT | PK. Erstes Portal: `arbeitsagentur` |
+| `name` | TEXT | NOT NULL |
+| `can_search` | INTEGER | 0/1 |
+| `can_email` | INTEGER | 0/1 |
+| `needs_login` | INTEGER | 0/1 |
+| `enabled` | INTEGER | 0/1, Nutzer schaltet ab |
+
+### 4.2 `search_profiles`
+
+| Spalte | Typ | Constraint |
+|---|---|---|
+| `id` | INTEGER | PK |
+| `portal_id` | TEXT | FK `portals.id` |
+| `name` | TEXT | NOT NULL |
+| `query_json` | TEXT | JSON, portal-spezifisch |
+| `created_at` | TEXT | NOT NULL |
+| `updated_at` | TEXT | NOT NULL |
+
+Arbeitsagentur-`query_json`: `was`, `wo`, `umkreis_km`, `size`, `max_pages`. Keine fest verdrahtete Seite 2. `page` ist Laufzustand, kein Profil.
+
+### 4.3 `jobs`
+
+| Spalte | Typ | Constraint |
+|---|---|---|
+| `id` | INTEGER | PK |
+| `portal_id` | TEXT | FK |
+| `external_id` | TEXT | NOT NULL |
+| `title` | TEXT | |
+| `company` | TEXT | |
+| `location` | TEXT | |
+| `url` | TEXT | |
+| `external_url` | TEXT | ATS-Link, wenn die Quelle einen liefert |
+| `raw_json` | TEXT | unveränderte Quelle |
+| `status` | TEXT | siehe §5.1 |
+| `channel` | TEXT | `email` oder `portal` oder NULL |
+| `score` | REAL | NULL erlaubt |
+| `created_at` | TEXT | |
+| `updated_at` | TEXT | |
+
+`UNIQUE(portal_id, external_id)`.
+
+### 4.4 `contacts`
+
+Extrahierte Tatsache. Keine geratene Adresse. Kein `vorname.nachname@firma`.
+
+| Spalte | Typ | Constraint |
+|---|---|---|
+| `id` | INTEGER | PK |
+| `job_id` | INTEGER | FK `jobs.id` ON DELETE CASCADE |
+| `kind` | TEXT | `email`, `phone`, `person` |
+| `value` | TEXT | NOT NULL |
+| `source` | TEXT | `api` oder `page` |
+
+Mehrere Zeilen pro Stelle erlaubt. Die Bewerbungsadresse ist die `email`-Zeile, die der Enricher als Bewerbungskontakt markiert: zusätzliche Spalte `is_application` INTEGER NOT NULL DEFAULT 0. Höchstens eine `is_application=1` pro Stelle. Durchsetzen in der Transaktion, nicht nur in der UI.
+
+### 4.5 `applications`
+
+| Spalte | Typ | Constraint |
+|---|---|---|
+| `id` | INTEGER | PK |
+| `job_id` | INTEGER | FK |
+| `attempt` | INTEGER | NOT NULL, beginnt bei 1 |
+| `channel` | TEXT | `email` oder `portal` |
+| `status` | TEXT | siehe §5.2 |
+| `to_email` | TEXT | bei `email` NOT NULL ab `queued` |
+| `smtp_account_id` | INTEGER | FK, NULL bis zum Einreihen |
+| `subject` | TEXT | |
+| `body_html` | TEXT | kanonischer Brief, ohne Layout-Gerüst |
+| `body_text` | TEXT | Textalternative |
+| `template_id` | TEXT | |
+| `rule_id` | INTEGER | FK |
+| `sample_id` | INTEGER | FK, NULL erlaubt |
+| `cv_id` | INTEGER | FK |
+| `message_id` | TEXT | vor dem SMTP-Dialog gesetzt |
+| `provider` | TEXT | `smtp` |
+| `provider_message_id` | TEXT | Antwort des Servers, wenn vorhanden |
+| `error` | TEXT | |
+| `agent_session_id` | TEXT | |
+| `manual_resend` | INTEGER | 0/1 |
+| `queued_at` | TEXT | |
+| `claimed_at` | TEXT | |
+| `sent_at` | TEXT | |
+| `created_at` | TEXT | |
+| `updated_at` | TEXT | |
+
+`UNIQUE(job_id, attempt)`.
+
+### 4.6 `artifacts`
+
+| Spalte | Typ | Constraint |
+|---|---|---|
+| `id` | INTEGER | PK |
+| `application_id` | INTEGER | FK ON DELETE CASCADE |
+| `kind` | TEXT | `anschreiben_pdf`, `lebenslauf_pdf` |
+| `path` | TEXT | absolut unter `{data}/artifacts` |
+| `bytes` | INTEGER | NOT NULL |
+| `sha256` | TEXT | NOT NULL |
+
+Ein Auftrag mit Status ab `drafted` hat beide Kinds. Fehlt eine, ist der Status nicht `drafted`.
+
+### 4.7 `runs`
+
+| Spalte | Typ | Constraint |
+|---|---|---|
+| `id` | INTEGER | PK |
+| `portal_id` | TEXT | FK |
+| `search_profile_id` | INTEGER | FK |
+| `mode` | TEXT | `search`, `generate`, `full_auto` |
+| `status` | TEXT | `running`, `paused`, `needs_human`, `stopped` |
+| `smtp_account_id` | INTEGER | FK, NULL außer bei `full_auto` |
+| `browser_profile_id` | INTEGER | FK, NULL wenn der Lauf keinen Browser braucht |
+| `started_at` | TEXT | |
+| `stopped_at` | TEXT | |
+
+Höchstens ein Lauf mit Status ungleich `stopped`. Durchsetzen beim Insert.
+
+### 4.8 `dedup`
+
+| Spalte | Typ | Constraint |
+|---|---|---|
+| `id` | INTEGER | PK |
+| `key_kind` | TEXT | `portal_ref` oder `recipient` |
+| `key_value` | TEXT | NOT NULL |
+| `applied_at` | TEXT | NOT NULL |
+| `application_id` | INTEGER | FK, NULL wenn der Auftrag gelöscht wurde |
+
+Index `(key_kind, key_value, applied_at)`. Kein ewiges UNIQUE. Die Sperre ist eine Abfrage: Treffer mit `applied_at > now - span`.
+
+`portal_ref` = `portal_id + "\n" + external_id`. `recipient` = kleingeschriebene Bewerbungsadresse.
+
+### 4.9 `smtp_accounts`
+
+| Spalte | Typ | Constraint |
+|---|---|---|
+| `id` | INTEGER | PK |
+| `label` | TEXT | |
+| `host` | TEXT | |
+| `port` | INTEGER | |
+| `username` | TEXT | |
+| `from_address` | TEXT | |
+| `mailbox_type` | TEXT | siehe §7.2 |
+| `daily_cap` | INTEGER | NOT NULL, mindestens 1 |
+| `min_interval_seconds` | INTEGER | NOT NULL, mindestens 20, Voreinstellung 45 |
+| `imap_host` | TEXT | NULL erlaubt, dann keine Bounce-Sicht |
+| `imap_port` | INTEGER | |
+| `imap_username` | TEXT | NULL heißt: SMTP-Benutzer |
+
+Passwörter stehen nicht in dieser Tabelle.
+
+### 4.10 `browser_profiles`
+
+| Spalte | Typ | Constraint |
+|---|---|---|
+| `id` | INTEGER | PK |
+| `name` | TEXT | |
+| `locale` | TEXT | NOT NULL, Voreinstellung `de-DE` |
+| `timezone` | TEXT | NOT NULL, Voreinstellung `Europe/Berlin` |
+| `proxy_id` | INTEGER | FK, NULL erlaubt |
+| `humanize` | INTEGER | 0/1, Voreinstellung 1 |
+| `dir` | TEXT | `{data}/profiles/{id}` |
+
+Verboten als Spalten und als JSON: WebGL-Override, Fingerabdruck-Rotation, GeoIP-Drehung, COOP-Abschaltung, Captcha-Koordinaten. Ein Profil, das einen Proxy hat, behält Locale und Zeitzone. Sie werden nicht pro Auftrag geändert. Der Nutzer setzt sie passend zum Proxy-Ausgang. Die Software rotiert sie nicht.
+
+### 4.11 `proxies`
+
+| Spalte | Typ | Constraint |
+|---|---|---|
+| `id` | INTEGER | PK |
+| `name` | TEXT | |
+| `server` | TEXT | `scheme://host:port` |
+| `username` | TEXT | NULL erlaubt |
+
+Passwort nur in `secrets.json` unter `proxies.{id}`. Ein Proxy gehört zu Profilen. Ein Auftrag wählt ein Profil, keinen Proxy. Rotation pro Request ist verboten.
+
+### 4.12 Dokumenttabellen
+
+`sender_identity` — genau eine Zeile.
+
+| Spalte | |
+|---|---|
+| `name`, `street`, `zip`, `city`, `phone`, `email`, `place` | TEXT, alle NOT NULL außer `phone` |
+
+`cv_documents`
+
+| Spalte | Typ |
+|---|---|
+| `id` | INTEGER PK |
+| `name` | TEXT |
+| `original_path` | TEXT, NULL wenn nie hochgeladen |
+| `original_sha256` | TEXT |
+| `structured_json` | TEXT, NULL solange nicht bearbeitet |
+| `attachment_source` | TEXT, `original` oder `rendered` |
+| `updated_at` | TEXT |
+
+`letter_templates` — Upsert aus dem Code. Nutzer lädt kein CSS hoch.
+
+| `id` | Bedeutung |
+|---|---|
+| `din5008-a` | DIN 5008:2020 Form A |
+| `din5008-b` | DIN 5008:2020 Form B |
+| `plain` | dieselben Felder, schlichtes Gerüst |
+
+`letter_rules`
+
+| Spalte | |
+|---|---|
+| `id`, `name`, `language`, `max_chars`, `salutation`, `required_sections_json`, `forbid_invented_facts` | `forbid_invented_facts` ist immer 1. Die UI bietet kein Ausschalten. |
+
+`letter_samples`
+
+| Spalte | |
+|---|---|
+| `id`, `name`, `body_text`, `created_at` | Text, kein Layout |
+
+`settings` — Schlüssel/Wert.
+
+| Schlüssel | Voreinstellung |
+|---|---|
+| `dedup_days` | `90` |
+| `prefer_email` | `1` |
+| `agent_may_send` | `0` |
+| `active_template_id` | `din5008-a` |
+| `active_rule_id` | ID der mitgelieferten Standardregel |
+| `active_cv_id` | NULL, blockiert Erzeugen |
+| `llm_base_url` | NULL |
+| `llm_model` | NULL |
+
+### 4.13 `events`
+
+Append-only. Jeder Statuswechsel eine Zeile: `id`, `at`, `entity` (`job`, `application`, `run`), `entity_id`, `from_status`, `to_status`, `reason`, `actor` (`user`, `agent`, `daemon`), `agent_session_id`. Kein Update, kein Delete außer beim Löschen der zugehörigen Bewerbung. Dedup-Zeilen bleiben auch dann.
+
+## 5. Zustände
+
+### 5.1 Stelle `jobs.status`
+
+```
+found → enriched → ready
+found → needs_human → enriched
+enriched → needs_contact
+ready → blocked          # Dedup-Treffer
+* → skipped              # Nutzer
+```
+
+`ready` heißt: Kanal steht fest und der Kanal ist bedienbar. `email` braucht `is_application=1`. `portal` braucht `external_url` oder die Portal-Detailseite und ein Browser-Profil am Lauf.
+
+Kanalwahl: gibt es eine Bewerbungsadresse und `prefer_email=1`, ist der Kanal `email`. Sonst, wenn nur ein Portal-Link da ist, `portal`. Sonst `needs_contact`. Kein dritter Weg.
+
+### 5.2 Bewerbung `applications.status`
+
+```
+drafting → drafted → queued → sending → sent
+sending → failed              # SMTP lehnt vor Accept ab
+sending → uncertain           # Prozess weg nach Claim, oder Abbruch nach Claim
+sent → bounced                # IMAP-DSN
+drafting → failed             # Erzeugen oder Druck fehlgeschlagen
+queued → cancelled
+drafted → cancelled
+```
+
+`drafted` ist nur legal, wenn beide Artifact-Zeilen existieren und die Dateien lesbar sind. Der Übergang ist eine Transaktion, die die Zeilen mitschreibt.
+
+### 5.3 Lauf `runs.status`
+
+```
+running ↔ paused
+running → needs_human → running
+running|paused|needs_human → stopped
+```
+
+Neustart des Daemons: jeder Lauf, der nicht `stopped` ist, wird `paused`. Nichts läuft von selbst weiter. `sending` wird `uncertain` und zählt gegen das Tageslimit. Kein erneuter SMTP-Versuch.
+
+### 5.4 Steuerung
+
+| Aktion | Wirkung |
+|---|---|
+| Pausieren | Laufende SMTP- oder Browser-Aktion endet. Nichts Neues beginnt. Lauf `paused`. |
+| Fortfahren | Lauf `running`, nächster legaler Schritt. |
+| Stoppen | Lauf `stopped`. `queued` desselben Laufs wird `drafted`. Nichts wird weiter angefasst. |
+| Abbrechen | Eine Stelle oder eine Bewerbung. Lauf läuft weiter. `queued` wird `cancelled`. Nach Claim ist Abbruch `uncertain`, kein zweiter Versuch. |
+
+Full Auto, das auf `needs_human` trifft, setzt den Lauf auf `needs_human` und sendet nicht an dieser Stelle vorbei.
+
+## 6. Quellen
+
+```go
+type Source interface {
+    ID() string
+    Search(ctx context.Context, q Query, page int) (listings []Listing, done bool, err error)
+    Enrich(ctx context.Context, job Job) (Detail, error)
+}
+```
+
+`Enrich` darf `ErrNeedsHuman` zurückgeben. Es darf keine Adresse konstruieren.
+
+### 6.1 Arbeitsagentur
+
+Einziger mitgelieferter Adapter. ID `arbeitsagentur`.
+
+Suche: `GET https://rest.arbeitsagentur.de/jobboerse/jobsuche-service/pc/v5/jobs` mit `angebotsart=1`, Profilfelder `was`, `wo`, `umkreis`, `size`, sowie `page` aus dem Lauf. Öffentlicher Client-Header `X-API-Key: jobboerse-jobsuche` ist erlaubt. Cookies aus `legacy/` sind verboten. Antwortfeld `stellenangebote`. Mapping: `refnr` → `external_id`, `titel` → `title`, `arbeitgeber` → `company`, Ort aus `arbeitsort.ort`, `externeUrl` → `external_url`. Der Tippfehler `argbeitsort` aus `legacy/` wird nicht übernommen.
+
+Anreicherung: zuerst ein JSON-Detail, falls die öffentliche API eines für `refnr` hergibt. Der Bau ermittelt den Pfad gegen die live API und schreibt ihn in den Adapter, nicht in dieses Dokument als Vermutung. Liefert das Detail keine Bewerbungsadresse, öffnet der Worker `https://www.arbeitsagentur.de/jobsuche/jobdetail/{refnr}` oder `external_url`. Eine Adresse zählt nur, wenn sie auf der Seite als Bewerbungskontakt steht. Sonst `needs_contact` oder `portal`.
+
+Login-Wand und Captcha sind `ErrNeedsHuman`, kein OCR.
+
+## 7. Mail
+
+### 7.1 Schnittstelle
+
+```go
+type MailSender interface {
+    Send(ctx context.Context, msg Outbound) (providerMessageID string, err error)
+}
+```
+
+`Outbound` trägt `From`, `To`, `Subject`, `Text`, `HTML`, `MessageID`, `Attachments`. Die Queue kennt den Anbieter nicht. Die Pflichtimplementierung ist `SmtpSender`. Eine spätere `SesSender`-Implementierung derselben Signatur ist erlaubt und nicht Teil des ersten baufähigen Schnitts. Sie darf die Queue nicht ändern.
+
+Resend und Brevo werden nicht implementiert und nicht als Konfigurationsoption angeboten.
+
+### 7.2 Konten und Limit
+
+Mehrere Zeilen in `smtp_accounts`. Ein Prozess, ein SMTP-Dialog zur Zeit, global, nicht pro Konto. Konten werden nicht parallel benutzt.
+
+Wählt der Nutzer einen Postfachtyp, füllt die UI `daily_cap` mit dem Vorschlag und zeigt den Text. Eine von Hand geänderte Zahl bleibt, bis der Typ erneut gewählt wird.
+
+| `mailbox_type` | Vorschlag | Text |
+|---|---|---|
+| `gmail` | 30 | Hartes Limit liegt bei etwa 500. Viele verschiedene Empfänger mit Anhang sperren früher. |
+| `google_workspace` | 50 | Hartes Limit liegt bei etwa 2000. Dieselbe Warnung. |
+| `gmx` | 15 | Sperren deutlich früher als bei Gmail. |
+| `mailbox_org` | 30 | Privatpostfach, kein Massenkanal. |
+| `own_domain` | 30 | Nur sinnvoll mit SPF, DKIM und DMARC. Höher erst nach Tagen ohne Bounces. |
+
+Der Zähler eines Kontos ist die Zahl der Bewerbungen dieses Kontos mit Status `sent` oder `uncertain`, deren `claimed_at` auf den laufenden lokalen Tag fällt. Ist der Zähler >= `daily_cap`, wird nicht geclaimt. Der Lauf bleibt `running` und prüft nach Mitternacht weiter, sofern er nicht pausiert wurde. Die Mitternacht ist die lokale Zeitzone des Hosts.
+
+Abstand: nach einem Dialog wartet der Sender `min_interval_seconds` plus gleichverteilte 0–15 Sekunden. Unter 20 Sekunden lehnt die API ab.
+
+### 7.3 Claim
+
+```
+BEGIN IMMEDIATE
+UPDATE applications
+   SET status='sending', message_id=?, claimed_at=?, updated_at=?
+ WHERE id=? AND status='queued'
+-- message_id = "<uuid>@<domain-aus-from>"
+-- rows_affected muss 1 sein, sonst ROLLBACK und nicht senden
+COMMIT
+-- erst jetzt SMTP
+UPDATE applications
+   SET status='sent', provider_message_id=?, sent_at=?, updated_at=?
+ WHERE id=? AND status='sending' AND message_id=?
+```
+
+SMTP-Ablehnung vor Accept: `failed`, Fehlertext gespeichert, kein Dedup-Eintrag. Accept und anschließender Prozessverlust: beim Start `uncertain`, Dedup-Eintrag wird geschrieben, weil die Mail den Server erreicht haben kann. Dedup für `sent` und `uncertain`.
+
+`To` ist genau die `is_application`-Adresse. Kein Cc an geratene Adressen. Anhänge sind die beiden Artifact-Dateien, Dateiname `Anschreiben.pdf` und `Lebenslauf.pdf`. Körper der Mail ist ein kurzer Hinweis auf die Anhänge, nicht der Brief. Fehlt eine Datei zur Claim-Zeit, wird nicht geclaimt, Status zurück auf `drafted` ist verboten; Status wird `failed`.
+
+### 7.4 IMAP und Neuversand
+
+Jedes Konto kann IMAP tragen. Der Poller läuft im Daemon, Intervall 5 Minuten, nur INBOX, nur ungelesene Nachrichten vom Typ DSN (`multipart/report`, `message/delivery-status`). Zuordnung über die gespeicherte `message_id`. Treffer setzt `sent` → `bounced` und speichert den Diagnose-Code in `error`. Der Poller ist kein Mail-Client. Er lädt keine Anhänge herunter und zeigt keine fremden Mails.
+
+Ohne IMAP bleibt eine spätere Unzustellbarkeit unsichtbar. Die UI sagt das am Konto. Sofortige SMTP-Fehler sind davon unabhängig sichtbar.
+
+Neu versenden legt `attempt+1` an, kopiert Brief und Layout-Bezug, druckt neu, setzt `manual_resend=1`, reiht ein. Das ist die einzige Umgehung der Dedup-Sperre. Full Auto und MCP dürfen `manual_resend` nicht setzen. Der neue Versuch schreibt neue Dedup-Zeilen und verschiebt das Fenster.
+
+## 8. Dokumente
+
+Inhalt und Layout sind getrennt. Ein Formwechsel druckt neu und ruft das Sprachmodell nicht auf.
+
+### 8.1 Lebenslauf
+
+Hochladen akzeptiert `application/pdf` bis 10 MB. `attachment_source=original`. Die Datei wird bytegenau angehängt.
+
+Bearbeiten öffnet `structured_json`:
+
+```json
+{
+  "name": "",
+  "contact": {"email": "", "phone": "", "city": ""},
+  "profile": "",
+  "experience": [{"title": "", "org": "", "from": "", "to": "", "points": []}],
+  "education": [{"title": "", "org": "", "from": "", "to": ""}],
+  "skills": []
+}
+```
+
+Speichern setzt `attachment_source=rendered` und druckt `templates/cv/default.html` über WeasyPrint. Zurück auf `original` ist eine eigene Aktion und nur legal, wenn `original_path` existiert. Ein PDF-Editor im Browser existiert nicht.
+
+### 8.2 Anschreiben
+
+Das Modell liefert JSON, nichts sonst:
+
+```json
+{"salutation": "", "paragraphs": [""], "closing": ""}
+```
+
+Der Server prüft: JSON, `paragraphs` nicht leer, Länge <= `max_chars`, keine HTML-Tags in den Feldern. Unzulässig heißt `failed`, kein Anhang, kein Versand.
+
+Das Gerüst kommt aus `templates/letter/{template_id}.html`. Platzhalter sind die Absenderzeile, Empfänger, Ort, Datum, Betreff, Anrede, Absätze, Gruß, Name. Das Modell füllt Betreff, Anrede, Absätze, Gruß. Betreff ist `Bewerbung als {title}`. Datum ist der lokale Tag des Drucks, Format `2. Januar 2006` auf Deutsch.
+
+DIN-Geometrie steht nur in den Template-Dateien. Go kennt keine Millimeter. Form A und Form B folgen DIN 5008:2020. Akzeptanz ist ein Sichtvergleich des Drucks mit der Norm, kein hartcodiertes Maß in Go.
+
+Eigene Muster sind `letter_samples.body_text`. Sie gehen als Stilvorgabe in den Prompt, nicht als HTML und nicht als Text, der wörtlich übernommen werden soll. Die UI nimmt kein Nutzer-CSS und kein Nutzer-HTML als Design an.
+
+### 8.3 Regeln
+
+Die mitgelieferte Regel `standard`:
+
+- Sprache `de`
+- `max_chars` 2500
+- Anrede aus der Kontaktperson, sonst `Sehr geehrte Damen und Herren`
+- Pflichtabschnitte: Bezug, Eignung, Schluss
+- erfundene Stationen verboten
+
+Der Prompt in `prompts/cover-letter.md` erhält nur: Regel, strukturierten Lebenslauf oder den Hinweis, dass nur die hochgeladene Datei existiert und keine Stationen erfunden werden dürfen, Muster als Stil, Stellentitel, Firma, Ort, Auszug der Ausschreibung. Er erhält keine SMTP-Zugänge und keine Browser-Cookies.
+
+### 8.4 Druck
+
+`worker/print.py` startet Camoufox nicht. WeasyPrint, A4, Schrift ausschließlich über `@font-face` aus `{data}/fonts`. Die vier Liberation-Sans-Schnitte werden beim Start aus `assets/fonts/` dorthin kopiert. Ein Template, das eine Netzwerk-URL, `script` oder `iframe` enthält, lässt den Druck fehlschlagen.
+
+Der Druck läuft beim Übergang nach `drafted`, nicht im SMTP-Dialog. Vorschau in der UI ist dieser Druck, als PDF ausgeliefert, nicht eine zweite Bildschirm-CSS.
+
+Absenderzeile unvollständig: Erzeugen wird abgelehnt, HTTP 409, Grund `sender_incomplete`. Kein aktiver Lebenslauf: HTTP 409, Grund `cv_missing`.
+
+### 8.5 Sprachmodell
+
+OpenAI-kompatibel, `POST {llm_base_url}/chat/completions`. Schlüssel in `secrets.json` unter `llm.api_key`. Timeout 60 Sekunden, ein Versuch, kein stilles Wiederholen. Modellname aus `settings.llm_model`.
+
+## 9. Browser und Handover
+
+### 9.1 Worker-Protokoll
+
+Der Daemon startet den Worker mit Umgebungsvariable `STJ_WORKER_TOKEN` und `STJ_WORKER_ADDR=127.0.0.1:0`. Der Worker schreibt die echte URL einmal nach stdout als Zeile `READY url`. Danach ist stdout Log. Der Daemon ist der einzige Client. Header `Authorization: Bearer`.
+
+| Methode | Pfad | Wirkung |
+|---|---|---|
+| `POST` | `/portal/open` | Profil, URL, locale, timezone, proxy, humanize. Startet Camoufox, wenn keins läuft. |
+| `GET` | `/portal/status` | `idle`, `working`, `needs_human`, `closed`. Grund bei `needs_human`: `login` oder `captcha` oder `unknown`. |
+| `POST` | `/portal/continue` | Liest die Seite neu. Antwort `cleared` oder `still_blocked`. |
+| `POST` | `/render` | HTML-Pfad hinein, PDF-Pfad heraus. Startet keinen Browser. |
+
+Der Worker lehnt einen zweiten `/portal/open` ab, solange eine Sitzung läuft. Profilsperre: `flock` auf `{profile}/.lock`, gehalten solange Camoufox läuft. Ein zweiter Worker auf dasselbe Profil ist verboten. Der Daemon startet nur einen Worker.
+
+Camoufox-Aufruf: Python `camoufox.async_api.AsyncCamoufox`, `persistent_context=True`, `user_data_dir` aus der Profilzeile, `locale` und `timezone` aus der Profilzeile, `humanize` aus der Profilzeile, Proxy nur wenn `proxy_id` gesetzt ist. Display immer virtuell (`headless="virtual"`), auch lokal. Es gibt keinen zweiten Weg über ein nach vorn geholtes Fenster. `python -m camoufox server` wird nicht verwendet.
+
+Der Worker exportiert keine Cookies, keinen Storage und kein Screenshot an den Daemon, außer die Statuszeile. Logs ohne Seiteninhalt.
+
+### 9.2 Wann `needs_human`
+
+Der Portal-Adapter erklärt Schritte, die er selbst tun darf: Seite öffnen, Cookie-Hinweis der Arbeitsagentur bestätigen, Text lesen, Bewerbungsadresse entnehmen, eine bereits bekannte Datei in ein klar beschriftetes Dateifeld legen. Alles andere, insbesondere Passwortfeld, zweiter Faktor und Captcha, ist sofort `needs_human`. Kein Rateversuch, kein OCR, kein Klick auf Verdacht in ein Captcha.
+
+### 9.3 Ansicht in `/`
+
+Bei `needs_human` startet der Daemon auf dem virtuellen Display ein an `127.0.0.1` gebundenes VNC, ephemeral Port, nur solange der Zustand hält. Die UI-Seite `/handover/{job_id}` bettet noVNC ein. Das Websocket läuft über `/handover/{job_id}/ws` und wird nur an eine gültige UI-Sitzung vermittelt, deren Nutzer den Handover geöffnet hat. MCP bekommt diese Vermittlung nicht.
+
+Tastatureingaben und Mausereignisse werden nicht geloggt. Die Ansicht zeigt die Seite, sie ist kein Formular im Daemon.
+
+„Weiter“ ruft `POST /portal/continue`. `cleared` setzt den Auftrag fort und schließt VNC. `still_blocked` lässt die Ansicht offen. Andere Portal-Aufträge warten auf die Sperre. Der E-Mail-Kanal wartet nicht.
+
+### 9.4 Browserdaten löschen
+
+Aktion in der UI, Bestätigung durch Eingabe von `PROFIL LOESCHEN`. Der Daemon beendet den Worker, löst die Sperre, löscht `{data}/profiles/{id}/`. Bewerbungen, PDFs, SMTP-Zugänge und Dedup bleiben. Danach ist die nächste Portal-Nutzung ein Login.
+
+## 10. Läufe und Modi
+
+Ein Lauf bindet ein Portal, ein Suchprofil, einen Modus und bei Bedarf ein Browser-Profil. Full Auto bindet zusätzlich ein SMTP-Konto.
+
+| Modus | Suche | Erzeugen | Senden |
+|---|---|---|---|
+| `search` | ja | nein | nein |
+| `generate` | ja | ja | nein |
+| `full_auto` | ja | ja | ja |
+
+Erzeugen und Einreihen sind zusätzlich Aktionen auf vorhandenen Stellen, unabhängig vom Modus. Sie gelten für die Auswahl in der Liste.
+
+Full Auto sendet nur `email`-Stellen, die `drafted` sind, deren Dedup frei ist und deren Konto Limit hat. `portal`-Stellen gehen bis `needs_human` und nicht darüber hinaus ohne „Weiter“. Ein Agent kann `mode` nicht auf `full_auto` setzen. Die UI kann es.
+
+Suche blättert `page` von 1 bis `max_pages` oder bis `done`. Jede neue `external_id` wird eingefügt. Bekannte IDs werden nicht überschrieben, außer `raw_json` und `updated_at`.
+
+## 11. Dedup
+
+Spanne `settings.dedup_days`, Voreinstellung 90, Minimum 1, Maximum 3650.
+
+Vor dem Erzeugen eines Versandauftrags und noch einmal in der Claim-Transaktion: Sperre, wenn eine Zeile mit demselben `portal_ref` oder derselben Empfängeradresse jünger als die Spanne ist. Treffer setzt die Stelle auf `blocked` und erzeugt keine Bewerbung. Full Auto überspringt `blocked`.
+
+Löschen einer Bewerbung löscht ihre Artifacts und ihre `events`, nicht ihre `dedup`-Zeilen. `application_id` wird dort NULL.
+
+Die manuelle Neusendung ist die einzige Aktion, die trotz Sperre einen Versuch anlegt. Sie schreibt danach neue Dedup-Zeilen.
+
+## 12. Control-UI
+
+Eine Oberfläche, serverseitig gerendert, progressive Verbesserung nur dort, wo ein Template nicht reicht: noVNC-Insel, Auslastung per `fetch` alle 2 Sekunden, Formularbestätigungen. Kein zweites Frontend-Projekt.
+
+Jede Ansicht hat eine primäre Aktion. Zerstören verlangt eine Bestätigung. Der Laufstatus ist auf jeder Seite sichtbar. Ein `needs_human` verdrängt die primäre Aktion durch den Link zum Handover. Fehlertexte kommen aus `error`, nicht aus einer zweiten Quelle.
+
+| Pfad | Inhalt |
+|---|---|
+| `/` | Lauf: Portal, Suchprofil, Modus, Konto, Profil. Start, Pause, Fortfahren, Stoppen. |
+| `/jobs` | Treffer, Filter nach Status, Auswahl, Erzeugen, Einreihen, Abbrechen. |
+| `/applications` | Eine Liste, Filter `drafted`, `sent`, `failed`, `bounced`, `uncertain`. Export, Löschen, Neu versenden. |
+| `/applications/{id}` | Brief-PDF, Lebenslauf-PDF, Ereignisse, Fehler. |
+| `/handover/{job_id}` | Live-Ansicht und „Weiter“. |
+| `/portals` | Register. Nur vorhandene Adapter. Fähigkeiten und ob Anmeldung nötig ist. |
+| `/documents/cv` | Hochladen, bearbeiten, Quelle des Anhangs. |
+| `/documents/letters` | Klickbare Karten der drei Templates, aktive Wahl, PDF-Vorschau. |
+| `/documents/samples` | Muster anlegen, Text, löschen. |
+| `/documents/rules` | Regeln, ohne Schalter für erfundene Stationen. |
+| `/browser` | Profile, Locale, Zeitzone, Proxy, humanize, Daten löschen. |
+| `/accounts` | SMTP und IMAP, Postfachtyp, Limit, Testverbindung. |
+| `/system` | Platte nach Kategorie, CPU, Speicher, Last von Host, Daemon und Worker. |
+| `/settings` | Dedup-Spanne, `prefer_email`, Absender, LLM, Token drehen, Agent-Senden. |
+
+Testverbindung eines SMTP-Kontos öffnet und schließt die Verbindung, sendet keine Mail. IMAP analog.
+
+Export: Auswahl wird zu `{data}/exports/{utc-stempel}.zip` mit `applications.csv` und den beiden PDFs je Bewerbung. Die UI lädt die ZIP. Export zählt in der Plattenanzeige. Löschen eines Exports löscht die ZIP, nicht die Bewerbung.
+
+## 13. HTTP-API
+
+JSON, UTF-8. Fehlerkörper: `{"error":"code","message":"..."}`. Authentifizierung wie §3. Schreibende Aufrufe, die aus MCP kommen, setzen `actor=agent` und speichern die Session-Id.
+
+| Methode | Pfad | Wirkung |
+|---|---|---|
+| `GET` | `/api/health` | `ok`, Version, ob Worker lebt |
+| `GET` | `/api/portals` | Register |
+| `GET` | `/api/jobs` | Filter `status`, `q`, `portal_id` |
+| `GET` | `/api/jobs/{id}` | Stelle, Kontakte, letzte Bewerbung |
+| `POST` | `/api/runs` | Start. Körper: `portal_id`, `search_profile_id`, `mode`, optional `smtp_account_id`, `browser_profile_id` |
+| `POST` | `/api/runs/{id}/pause` | |
+| `POST` | `/api/runs/{id}/resume` | |
+| `POST` | `/api/runs/{id}/stop` | |
+| `POST` | `/api/jobs/{id}/cancel` | |
+| `POST` | `/api/jobs/{id}/generate` | Entwurf für die Auswahl-ID. Auswahl-Batch ist `POST /api/jobs/generate` mit `{"ids":[]}` |
+| `POST` | `/api/jobs/enqueue` | `{"ids":[], "smtp_account_id":n}` |
+| `GET` | `/api/applications` | Filter `status` |
+| `GET` | `/api/applications/{id}` | |
+| `POST` | `/api/applications/{id}/resend` | nur UI-Cookie, nicht MCP |
+| `DELETE` | `/api/applications/{id}` | Query `release_dedup` existiert nicht. Dedup bleibt. |
+| `POST` | `/api/applications/export` | `{"ids":[]}` → `{"path":..., "url":"/exports/{name}"}` |
+| `GET` | `/api/handover` | aktiver Handover oder `null` |
+| `POST` | `/api/handover/{job_id}/continue` | |
+| `GET` | `/api/metrics` | siehe §14 |
+| `GET` | `/api/storage` | Bytes je Kategorie |
+| `GET` | `/api/settings` | ohne Geheimnisse |
+| `PUT` | `/api/settings/dedup` | `{"days":n}` |
+| `PUT` | `/api/settings/sender` | Absenderzeile |
+| `PUT` | `/api/settings/llm` | URL und Modell, kein Schlüssel |
+| `PUT` | `/api/settings/llm-key` | Schlüssel, Antwort ohne Echo |
+| `POST` | `/api/settings/token/rotate` | |
+| `PUT` | `/api/settings/agent-send` | `{"enabled":bool}` |
+| `CRUD` | `/api/accounts` | ohne Passwort in GET |
+| `PUT` | `/api/accounts/{id}/secret` | |
+| `CRUD` | `/api/proxies` | ohne Passwort in GET |
+| `CRUD` | `/api/profiles` | |
+| `CRUD` | `/api/samples` | |
+| `CRUD` | `/api/rules` | |
+| `POST` | `/api/cv` | Upload multipart |
+| `PUT` | `/api/cv/{id}` | structured_json |
+| `POST` | `/api/browser/reset` | Körper `{"profile_id":n,"confirm":"PROFIL LOESCHEN"}` |
+
+`POST /api/runs` mit `mode=full_auto` aus einem MCP-Aufruf antwortet 403 `agent_cannot_arm_send`, auch wenn `agent_may_send=1`. Der Agent startet den Versand nur über `worker_start` auf bereits `queued` Aufträgen, und nur wenn `agent_may_send=1`.
+
+## 14. Platte und Auslastung
+
+`GET /api/storage` läuft höchstens alle 30 Sekunden neu und cached. Kategorien: `db`, `profiles`, `artifacts`, `exports`, `other`. Summe ist die Datenwurzel, nicht die ganze Platte.
+
+`GET /api/metrics` jede Sekunde neu berechnet, UI pollt alle 2 Sekunden.
+
+```json
+{
+  "host": {"cpu_percent": 0, "mem_used_bytes": 0, "mem_total_bytes": 0, "disk_used_bytes": 0, "disk_total_bytes": 0},
+  "gateway": {"rss_bytes": 0},
+  "worker": {"rss_bytes": 0, "running": false}
+}
+```
+
+Linux: `/proc/stat`, `/proc/meminfo`, `statfs` der Datenwurzel, `/proc/{pid}/status`. Kein zusätzlicher Agent, kein Export nach außen.
+
+## 15. MCP
+
+Werkzeuge sind dünne Hüllen über denselben Funktionen wie die HTTP-Handler. Geschäftslogik im MCP-Adapter ist ein Fehler. Initialize-Anweisung, wörtlich:
+
+```
+Du bedienst SpamThatJob. Bewirb nur Stellen mit veröffentlichter Bewerbungsadresse oder über den Portal-Handover. Rate keine Adressen. Hebe kein Tageslimit an. Lies keine Zugangsdaten. Löse kein Captcha. Wenn der Status needs_human ist, nenne dem Nutzer den Pfad /handover/{id} und warte. Full Auto kannst du nicht starten.
+```
+
+| Werkzeug | Wirkung |
+|---|---|
+| `jobs_list` | Filter wie `GET /api/jobs` |
+| `job_get` | eine Stelle |
+| `search_run` | startet Lauf mit Modus `search` oder `generate`, nie `full_auto` |
+| `jobs_enrich` | fehlende Details für IDs |
+| `drafts_generate` | wie `POST /api/jobs/generate` |
+| `queue_add` | einreihen, Dedup und Limit gelten |
+| `queue_remove` | `queued` → `drafted` |
+| `queue_status` | Restlimit, Pause, Zähler, Handover-Pfad |
+| `queue_pause` | |
+| `queue_resume` | |
+| `worker_start` | nur wenn `agent_may_send=1`, nur bereits `queued` |
+| `settings_get` | ohne Geheimnisse, inklusive Limit und Rest |
+
+Nicht vorhanden und nicht nachrüsten ohne Änderung dieses Dokuments: Rohmail, Limit setzen, SMTP setzen, Passwort lesen, Cookie lesen, Screenshot, Captcha-Bild, `mode=full_auto`, Dedup löschen, Browserdaten löschen.
+
+Resources: `job://{id}`, `application://{id}`. Inhalt ist das API-Objekt ohne `raw_json` über 32 KB; größeres `raw_json` wird abgeschnitten und als gekürzt markiert.
+
+`worker_start` bei ausgeschalteter Policy: Tool-Fehler, kein stilles Ignorieren.
+
+## 16. Konfiguration
+
+`config.toml`, Prozess, Neustart nötig:
+
+```toml
+bind = "127.0.0.1"
+port = 47321
+data_dir = ""
+worker_python = ""
+```
+
+Leeres `data_dir` heißt `~/.local/share/spamthatjob`. Leeres `worker_python` heißt `{data}/worker-venv/bin/python`.
+
+Alles, was ein Lauf ändern können muss, liegt in SQLite: Suchprofile, Dedup-Spanne, aktive Vorlage, Regeln, Konten, Profile.
+
+`secrets.json`:
+
+```json
+{
+  "smtp": {"1": {"password": "", "imap_password": ""}},
+  "proxies": {"1": {"password": ""}},
+  "llm": {"api_key": ""}
+}
+```
+
+Schlüssel sind die Integer-IDs als String. Die Datei wird vor dem Lesen auf Modus 0600 geprüft. Abweichender Modus: Daemon startet nicht.
+
+## 17. Logs
+
+Stdout und `{data}/logs/gateway.log`, Rotation bei 10 MB, drei Dateien. Worker analog `worker.log`. Verboten im Log: Passwörter, Bearer, Cookie, Mail-Körper, Brieftext, Handover-Tasten, Cookies des Profils, vollständige Ausschreibungstexte. Erlaubt: IDs, Statuswechsel, SMTP-Statuscode, Fehlerklasse.
+
+## 18. Abhängigkeitsreihenfolge
+
+Kein Release-Schnitt. Dies ist die Reihenfolge, in der der Bau auf dem eigenen Ergebnis aufsitzt. Jeder Schritt ist Teil derselben Spezifikation.
+
+1. Modul, Daemon, SQLite-Migrationen, Geheimnisdatei, Health.
+2. UI-Login, Settings, Absender, Lebenslauf, Templates, Regeln, Muster, Druck.
+3. SMTP-Konten, Claim, Versand, Limit, Pause, Stopp, Abbruch, `uncertain`.
+4. IMAP-Poller, Bounce-Sicht, manuelle Neusendung.
+5. Arbeitsagentur-Suche, Dedup, Modi `search` und `generate`.
+6. Worker, Profil, virtueller Display, Handover, Portal-Anreicherung.
+7. MCP über dieselben Funktionen.
+8. Platte, Auslastung, Export, Browserdaten löschen.
+
+Ein Schritt gilt als fertig, wenn die zugehörigen Akzeptanzkriterien in §19 für ihn grün sind. Spätere Schritte dürfen frühere Invarianten nicht lockern.
+
+## 19. Akzeptanzkriterien
+
+- `legacy/` wird von Go und vom Worker nicht importiert. Ein Test sucht das Modulverzeichnis nach dem String `legacy/config` und nach dem Cookie-Namen `wwwarbeitsagentur` und schlägt fehl, wenn er ihn findet.
+- Zweiter Datenbankschreiber existiert nicht. CLI ohne laufenden Daemon spricht HTTP und öffnet die Datei nicht.
+- Port belegt: Prozess endet mit Fehlercode ungleich 0.
+- `--headless`: `GET /` ist 404, `GET /api/health` ist 200, `POST /mcp` nimmt den Handshake an.
+- Zwei PDF-Anhänge an einer gesendeten Mail, Namen `Anschreiben.pdf` und `Lebenslauf.pdf`. Körper ist nicht der Brief.
+- WeasyPrint-Pfad startet keinen Camoufox-Prozess. Ein Test prüft die Prozessliste während `/render`.
+- `page.pdf` kommt im Worker nicht vor.
+- Claim schreibt `message_id`, bevor der SMTP-Dial beginnt. Ein abgebrochener Prozess danach lässt `uncertain` und sendet nicht erneut.
+- Zweites Senden derselben `portal_ref` innerhalb von 90 Tagen unterbleibt, auch nach Löschen der Bewerbung.
+- `POST /api/applications/{id}/resend` mit MCP-Bearer antwortet 403.
+- `POST /api/runs` mit `mode=full_auto` und MCP-Bearer antwortet 403.
+- `worker_start` bei `agent_may_send=0` ist ein Tool-Fehler.
+- Handover-Websocket ohne UI-Cookie wird abgelehnt. VNC lauscht nur auf `127.0.0.1` und ist nach `cleared` zu.
+- MCP-`job_get` enthält kein Screenshot und kein Cookie.
+- Profil-Reset löscht nur das Profilverzeichnis.
+- Tageslimit zählt `sent` und `uncertain`. Der 31. Versand eines Kontos mit Limit 30 findet nicht statt.
+- Zwei Konten senden nicht überlappend. Ein Test hält den ersten Dialog offen und erwartet, dass der zweite nicht beginnt.
+- Vorschau-PDF und Anhang haben dasselbe SHA256.
+- Formwechsel von `din5008-a` nach `din5008-b` erzeugt keinen LLM-Aufruf.
+- Unvollständiger Absender: Erzeugen antwortet 409.
+- Geheimnisdatei mit Modus 0644: Daemon startet nicht.
+- Log-Datei einer erfolgreichen Bewerbung enthält nicht den Brieftext und nicht das SMTP-Passwort.
+- Portalliste enthält `arbeitsagentur` und kein Portal ohne Adapter.
+- UI bietet keine Felder für WebGL, Fingerabdruck oder Captcha-Parameter.
+
+## 20. Legacy
+
+`legacy/` bleibt als Historie im Repo. Sie ist nicht lauffähig zu machen, nicht zu reparieren und nicht zu referenzieren. Bekannte Brüche, die der neue Code nicht wiederholen darf: `argbeitsort`, Session-Cookies, `SessionLocal` als Instanz benutzt, Camoufox-Test ohne Anbindung, leeres `parser/htmlToPDF.py`, OCR-Captcha-Versuch.
