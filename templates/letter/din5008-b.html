@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>{{.Subject}}</title>
+<style>
+@font-face { font-family: "Brief"; src: url("{{.FontRegular}}"); font-weight: 400; font-style: normal; }
+@font-face { font-family: "Brief"; src: url("{{.FontBold}}"); font-weight: 700; font-style: normal; }
+@font-face { font-family: "Brief"; src: url("{{.FontItalic}}"); font-weight: 400; font-style: italic; }
+@font-face { font-family: "Brief"; src: url("{{.FontBoldItalic}}"); font-weight: 700; font-style: italic; }
+@page { size: A4; margin: 0; }
+html, body { margin: 0; padding: 0; }
+body { font-family: "Brief", sans-serif; font-size: 11pt; line-height: 1.45; color: #000; }
+.page { width: 210mm; min-height: 297mm; box-sizing: border-box; padding: 20mm 20mm 18mm 25mm; position: relative; }
+.sender-block { text-align: right; font-size: 8.5pt; color: #222; margin-bottom: 3mm; }
+.sender-block div { line-height: 1.25; }
+.address { margin-bottom: 8mm; }
+.recipient { white-space: pre-line; }
+.date { text-align: right; margin-bottom: 8mm; }
+.subject { font-weight: 700; margin-bottom: 6mm; }
+.salutation { margin-bottom: 4mm; }
+.body p { margin: 0 0 3.5mm 0; text-align: left; }
+.closing { margin-top: 6mm; }
+.signature { margin-top: 18mm; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="sender-block">
+    <div>{{.SenderName}}</div>
+    <div>{{.SenderStreet}}</div>
+    <div>{{.SenderZip}} {{.SenderCity}}</div>
+    <div>{{.SenderPhone}}</div>
+    <div>{{.SenderEmail}}</div>
+  </div>
+  <div class="address">
+    <div class="recipient">{{.RecipientCompany}}
+{{.RecipientLocation}}</div>
+  </div>
+  <div class="date">{{.SenderPlace}}, {{.Date}}</div>
+  <div class="subject">{{.Subject}}</div>
+  <div class="salutation">{{.Salutation}}</div>
+  <div class="body">
+    {{range .Paragraphs}}<p>{{.}}</p>
+    {{end}}
+  </div>
+  <div class="closing">{{.Closing}}</div>
+  <div class="signature">{{.Name}}</div>
+</div>
+</body>
+</html>

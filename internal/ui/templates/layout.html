@@ -1,0 +1,62 @@
+{{define "layout"}}<!DOCTYPE html>
+<html lang="de" data-color-mode="light" data-light-theme="light" data-dark-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} · SpamThatJob</title>
+<link rel="stylesheet" href="/assets/primer.css">
+<style>
+  .stj-handover { height: 70vh; min-height: 420px; border: 1px solid var(--borderColor-default); border-radius: 6px; overflow: hidden; }
+  .stj-nav-icon { margin-right: 4px; }
+  .stj-muted { color: var(--fgColor-muted); }
+</style>
+<script>
+  (function () {
+    var m = document.cookie.match(/(?:^|; )stj_color_mode=(light|dark)/);
+    if (m) document.documentElement.setAttribute('data-color-mode', m[1]);
+  })();
+  function stjToggleColor() {
+    var root = document.documentElement;
+    var next = root.getAttribute('data-color-mode') === 'dark' ? 'light' : 'dark';
+    root.setAttribute('data-color-mode', next);
+    document.cookie = 'stj_color_mode=' + next + '; Path=/; Max-Age=31536000; SameSite=Lax';
+  }
+</script>
+</head>
+<body>
+<header class="Header">
+  <div class="Header-item">
+    <a class="Header-link f4" href="/">SpamThatJob</a>
+  </div>
+  <div class="Header-item Header-item--full"></div>
+  <div class="Header-item">
+    <button class="btn btn-sm" type="button" onclick="stjToggleColor()" aria-label="Farbmodus wechseln">Farbmodus</button>
+  </div>
+  <div class="Header-item">
+    <form method="post" action="/logout">
+      <button class="btn btn-sm" type="submit">Abmelden</button>
+    </form>
+  </div>
+</header>
+
+<nav class="UnderlineNav" aria-label="Hauptnavigation">
+  <div class="UnderlineNav-body">
+    <a class="UnderlineNav-item {{if eq .Active "run"}}selected{{end}}" href="/" {{if eq .Active "run"}}aria-current="page"{{end}}>{{icon "play"}}<span class="stj-nav-icon"></span>Lauf</a>
+    <a class="UnderlineNav-item {{if eq .Active "jobs"}}selected{{end}}" href="/jobs" {{if eq .Active "jobs"}}aria-current="page"{{end}}>{{icon "search"}}<span class="stj-nav-icon"></span>Stellen</a>
+    <a class="UnderlineNav-item {{if eq .Active "applications"}}selected{{end}}" href="/applications" {{if eq .Active "applications"}}aria-current="page"{{end}}>{{icon "mail"}}<span class="stj-nav-icon"></span>Bewerbungen</a>
+    <a class="UnderlineNav-item {{if eq .Active "portals"}}selected{{end}}" href="/portals" {{if eq .Active "portals"}}aria-current="page"{{end}}>{{icon "browser"}}<span class="stj-nav-icon"></span>Portale</a>
+    <a class="UnderlineNav-item {{if eq .Active "documents"}}selected{{end}}" href="/documents/cv" {{if eq .Active "documents"}}aria-current="page"{{end}}>{{icon "file"}}<span class="stj-nav-icon"></span>Dokumente</a>
+    <a class="UnderlineNav-item {{if eq .Active "accounts"}}selected{{end}}" href="/accounts" {{if eq .Active "accounts"}}aria-current="page"{{end}}>{{icon "mail"}}<span class="stj-nav-icon"></span>Konten</a>
+    <a class="UnderlineNav-item {{if eq .Active "browser"}}selected{{end}}" href="/browser" {{if eq .Active "browser"}}aria-current="page"{{end}}>{{icon "browser"}}<span class="stj-nav-icon"></span>Browser</a>
+    <a class="UnderlineNav-item {{if eq .Active "system"}}selected{{end}}" href="/system" {{if eq .Active "system"}}aria-current="page"{{end}}>{{icon "server"}}<span class="stj-nav-icon"></span>System</a>
+    <a class="UnderlineNav-item {{if eq .Active "settings"}}selected{{end}}" href="/settings" {{if eq .Active "settings"}}aria-current="page"{{end}}>{{icon "gear"}}<span class="stj-nav-icon"></span>Einstellungen</a>
+  </div>
+</nav>
+
+<main class="container-xl p-4">
+  {{if .Flash}}<div class="flash flash-{{.FlashKind}} mb-3" role="status">{{.Flash}}</div>{{end}}
+  {{if .HandoverID}}<div class="flash flash-warn mb-3" role="alert">Ein Portal wartet auf dich. <a href="/handover/{{.HandoverID}}">Zum Handover</a></div>{{end}}
+  {{template "content" .}}
+</main>
+</body>
+</html>{{end}}

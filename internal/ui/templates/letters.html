@@ -1,0 +1,38 @@
+{{define "content"}}
+<div class="Pagehead">
+  <h1 class="Pagehead-title">Anschreiben</h1>
+</div>
+
+<div class="Box mb-3">
+  <div class="Box-header"><h2 class="h5 mb-0">Form</h2></div>
+  <div class="Box-body">
+    <form method="post" action="/documents/letters/active">
+      {{range .Data.Templates}}
+      <div class="form-checkbox">
+        <label>
+          <input type="radio" name="template" value="{{.id}}" {{if eq $.Data.ActiveTemplate .id}}checked{{end}}>
+          {{.name}}
+        </label>
+      </div>
+      {{end}}
+      <button class="btn btn-primary mt-2" type="submit">Form wählen</button>
+    </form>
+  </div>
+</div>
+
+<div class="Box mb-3">
+  <div class="Box-header"><h2 class="h5 mb-0">Vorschau</h2></div>
+  <div class="Box-body">
+    <p class="color-fg-muted">Die Vorschau ist das PDF, das später angehängt wird. Sie ändert den Entwurf nicht.</p>
+    <a class="btn" href="/documents/letters/preview.pdf" target="_blank" rel="noopener">Vorschau öffnen</a>
+  </div>
+</div>
+
+<div class="Box">
+  <div class="Box-header"><h2 class="h5 mb-0">Regeln und Muster</h2></div>
+  <div class="Box-body">
+    <a class="btn" href="/documents/rules">Regeln</a>
+    <a class="btn" href="/documents/samples">Musteranschreiben</a>
+  </div>
+</div>
+{{end}}

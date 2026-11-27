@@ -1,0 +1,24 @@
+{{define "content"}}
+<div class="Pagehead">
+  <h1 class="Pagehead-title">Lauf</h1>
+</div>
+
+{{if .Data.Running}}
+  <div class="flash flash-success mb-3">Lauf aktiv: {{.Data.Mode}}</div>
+{{else}}
+  <div class="Box mb-3">
+    <div class="Box-body">
+      <p class="mb-0">Kein aktiver Lauf.</p>
+      <p class="color-fg-muted mb-0">Ein Lauf verbindet Portal, Suchprofil und Modus.</p>
+    </div>
+  </div>
+{{end}}
+
+<div class="Box">
+  <div class="Box-header"><h2 class="h5 mb-0">Neuer Lauf</h2></div>
+  <div class="Box-body">
+    <p class="color-fg-muted">Suchen, Erzeugen und Senden werden hier gestartet. Die Suche wird mit dem Arbeitsagentur-Adapter verbunden.</p>
+    <button class="btn btn-primary" type="button" disabled>Lauf starten</button>
+  </div>
+</div>
+{{end}}

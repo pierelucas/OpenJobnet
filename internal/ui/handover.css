@@ -1,0 +1,7 @@
+.stj-handover {
+  height: 70vh;
+  min-height: 420px;
+  border: 1px solid var(--borderColor-default);
+  border-radius: 6px;
+  overflow: hidden;
+}

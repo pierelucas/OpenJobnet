@@ -1,0 +1,26 @@
+{{define "content"}}
+<div class="Pagehead">
+  <h1 class="Pagehead-title">Browser</h1>
+</div>
+<div class="Box mb-3">
+  <div class="Box-header"><h2 class="h5 mb-0">Profile</h2></div>
+  <div class="blankslate">
+    {{icon "browser"}}
+    <h2 class="blankslate-heading">Kein Profil</h2>
+    <p>Ein Profil trägt Locale, Zeitzone, Proxy und Mausglättung. Der Fingerabdruck wird nicht pro Auftrag gedreht.</p>
+  </div>
+</div>
+<div class="Box">
+  <div class="Box-header"><h2 class="h5 mb-0">Browserdaten</h2></div>
+  <div class="Box-body">
+    <p class="color-fg-muted">Löschen entfernt nur das Profil. Bewerbungen, PDFs, Konten und die Doppelsperre bleiben.</p>
+    <form method="post" action="/browser/reset">
+      <div class="form-group">
+        <label class="form-label" for="confirm">Zur Bestätigung <code>PROFIL LOESCHEN</code> eingeben</label>
+        <input class="form-control input-block" id="confirm" name="confirm" autocomplete="off">
+      </div>
+      <button class="btn btn-danger" type="submit">Browserdaten löschen</button>
+    </form>
+  </div>
+</div>
+{{end}}

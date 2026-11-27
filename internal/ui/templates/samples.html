@@ -1,0 +1,47 @@
+{{define "content"}}
+<div class="Pagehead">
+  <h1 class="Pagehead-title">Musteranschreiben</h1>
+</div>
+<p class="color-fg-muted">Muster sind Stilvorgaben. Das Layout bleibt die gewählte Form.</p>
+
+<div class="Box mb-3">
+  <div class="Box-header"><h2 class="h5 mb-0">Muster anlegen</h2></div>
+  <div class="Box-body">
+    <form method="post" action="/documents/samples">
+      <div class="form-group">
+        <label class="form-label" for="sample-name">Name</label>
+        <input class="form-control input-block" id="sample-name" name="name" required maxlength="120">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="sample-body">Text</label>
+        <textarea class="form-control input-block" id="sample-body" name="body" rows="8" required></textarea>
+      </div>
+      <button class="btn btn-primary" type="submit">Anlegen</button>
+    </form>
+  </div>
+</div>
+
+<div class="Box">
+  <div class="Box-header"><h2 class="h5 mb-0">Vorhanden</h2></div>
+  {{if .Data.Samples}}
+  <table class="Table">
+    <thead><tr><th>Name</th><th>Text</th><th></th></tr></thead>
+    <tbody>
+      {{range .Data.Samples}}
+      <tr>
+        <td>{{.Name}}</td>
+        <td class="color-fg-muted">{{.BodyText}}</td>
+        <td class="text-right">
+          <form method="post" action="/documents/samples/{{.ID}}/delete">
+            <button class="btn btn-sm btn-danger" type="submit">Löschen</button>
+          </form>
+        </td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+  {{else}}
+  <div class="blankslate"><h2 class="blankslate-heading">Kein Muster</h2><p>Der Standardprompt arbeitet ohne Muster.</p></div>
+  {{end}}
+</div>
+{{end}}

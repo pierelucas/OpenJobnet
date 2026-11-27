@@ -1,0 +1,7 @@
+// Package assets bündelt die statischen Dateien, die der Daemon ausliefert.
+package assets
+
+import "embed"
+
+//go:embed primer/primer.css octicons/*.svg fonts/*.ttf
+var FS embed.FS

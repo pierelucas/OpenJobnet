@@ -1,0 +1,69 @@
+{{define "content"}}
+<div class="Pagehead">
+  <h1 class="Pagehead-title">Lebenslauf</h1>
+</div>
+
+<div class="Box mb-3">
+  <div class="Box-header"><h2 class="h5 mb-0">Datei hochladen</h2></div>
+  <div class="Box-body">
+    <form method="post" action="/documents/cv/upload" enctype="multipart/form-data">
+      <div class="form-group">
+        <label class="form-label" for="cv-name">Name</label>
+        <input class="form-control input-block" id="cv-name" name="name" placeholder="Lebenslauf" maxlength="120">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="cv-file">PDF, höchstens 10 MB</label>
+        <input class="form-control input-block" id="cv-file" name="file" type="file" accept="application/pdf" required>
+      </div>
+      <button class="btn btn-primary" type="submit">Hochladen</button>
+    </form>
+  </div>
+</div>
+
+<div class="Box mb-3">
+  <div class="Box-header"><h2 class="h5 mb-0">Gespeicherte Lebensläufe</h2></div>
+  {{if .Data.CVs}}
+  <table class="Table">
+    <thead><tr><th>Name</th><th>Anhang</th><th>Aktiv</th><th></th></tr></thead>
+    <tbody>
+      {{range .Data.CVs}}
+      <tr>
+        <td>{{.Name}}</td>
+        <td>{{.AttachmentSource}}</td>
+        <td>{{if eq $.Data.ActiveID .ID}}<span class="State State--open">aktiv</span>{{else}}—{{end}}</td>
+        <td class="text-right">
+          <form method="post" action="/documents/cv/{{.ID}}/activate" class="d-inline">
+            <button class="btn btn-sm" type="submit">Aktivieren</button>
+          </form>
+          <a class="btn btn-sm" href="/documents/cv/{{.ID}}/preview.pdf" target="_blank" rel="noopener">Vorschau</a>
+          <a class="btn btn-sm" href="/documents/cv?edit={{.ID}}">Bearbeiten</a>
+        </td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+  {{else}}
+  <div class="blankslate">
+    {{icon "file"}}
+    <h2 class="blankslate-heading">Kein Lebenslauf</h2>
+    <p>Ohne aktiven Lebenslauf wird keine Bewerbung erzeugt.</p>
+  </div>
+  {{end}}
+</div>
+
+{{if .Data.EditID}}
+<div class="Box">
+  <div class="Box-header"><h2 class="h5 mb-0">Lebenslauf bearbeiten #{{.Data.EditID}}</h2></div>
+  <div class="Box-body">
+    <p class="color-fg-muted">Struktur als JSON. Speichern druckt das PDF neu und setzt den Anhang auf die gedruckte Fassung.</p>
+    <form method="post" action="/documents/cv/{{.Data.EditID}}/structured">
+      <div class="form-group">
+        <textarea class="form-control input-block" name="structured" rows="18" spellcheck="false">{{.Data.Structured}}</textarea>
+      </div>
+      <button class="btn btn-primary" type="submit">Speichern und drucken</button>
+      <button class="btn" type="submit" formaction="/documents/cv/{{.Data.EditID}}/original">Original verwenden</button>
+    </form>
+  </div>
+</div>
+{{end}}
+{{end}}

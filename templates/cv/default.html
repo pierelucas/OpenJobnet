@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Lebenslauf {{.Name}}</title>
+<style>
+@font-face { font-family: "Brief"; src: url("{{.FontRegular}}"); font-weight: 400; font-style: normal; }
+@font-face { font-family: "Brief"; src: url("{{.FontBold}}"); font-weight: 700; font-style: normal; }
+@page { size: A4; margin: 20mm; }
+html, body { margin: 0; padding: 0; }
+body { font-family: "Brief", sans-serif; font-size: 10.5pt; line-height: 1.45; color: #000; }
+h1 { font-size: 22pt; margin: 0 0 2mm 0; }
+.contact { font-size: 9.5pt; color: #333; margin-bottom: 8mm; }
+h2 { font-size: 12pt; margin: 8mm 0 2mm 0; border-bottom: 0.4pt solid #666; padding-bottom: 1mm; }
+.entry { margin-bottom: 4mm; }
+.entry-head { display: flex; justify-content: space-between; }
+.entry-title { font-weight: 700; }
+.entry-meta { color: #444; font-size: 9.5pt; }
+ul { margin: 1mm 0 0 0; padding-left: 5mm; }
+li { margin-bottom: 0.8mm; }
+.skills { white-space: pre-line; }
+</style>
+</head>
+<body>
+  <h1>{{.Name}}</h1>
+  <div class="contact">{{.Contact}}</div>
+
+  {{if .Profile}}<h2>Profil</h2>
+  <p>{{.Profile}}</p>{{end}}
+
+  {{if .Experience}}<h2>Berufserfahrung</h2>
+  {{range .Experience}}<div class="entry">
+    <div class="entry-head"><span class="entry-title">{{.Title}}</span><span class="entry-meta">{{.From}} – {{.To}}</span></div>
+    <div class="entry-meta">{{.Org}}</div>
+    {{if .Points}}<ul>{{range .Points}}<li>{{.}}</li>{{end}}</ul>{{end}}
+  </div>{{end}}{{end}}
+
+  {{if .Education}}<h2>Ausbildung</h2>
+  {{range .Education}}<div class="entry">
+    <div class="entry-head"><span class="entry-title">{{.Title}}</span><span class="entry-meta">{{.From}} – {{.To}}</span></div>
+    <div class="entry-meta">{{.Org}}</div>
+  </div>{{end}}{{end}}
+
+  {{if .Skills}}<h2>Kenntnisse</h2>
+  <div class="skills">{{.Skills}}</div>{{end}}
+</body>
+</html>
