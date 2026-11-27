@@ -14,6 +14,7 @@ import (
 	"github.com/pierelucas/SpamThatJob/internal/app"
 	"github.com/pierelucas/SpamThatJob/internal/document"
 	"github.com/pierelucas/SpamThatJob/internal/httpapi"
+	"github.com/pierelucas/SpamThatJob/internal/imap"
 	"github.com/pierelucas/SpamThatJob/internal/queue"
 	"github.com/pierelucas/SpamThatJob/internal/secret"
 	"github.com/pierelucas/SpamThatJob/internal/store"
@@ -104,6 +105,9 @@ func (d *Daemon) Run(ctx context.Context) error {
 
 	d.queue = queue.New(st, secretsPath, nil)
 	d.queue.Log = log.Default()
+
+	poller := &imap.Poller{Store: st, SecretsPath: secretsPath, Log: log.Default()}
+	go poller.Run(ctx)
 
 	if err := d.app.Recover(ctx); err != nil {
 		return fmt.Errorf("recover: %w", err)

@@ -29,6 +29,7 @@ func (a *API) apiMux() http.Handler {
 	mux.HandleFunc("GET /api/jobs", a.apiJobs)
 	mux.HandleFunc("GET /api/jobs/{id}", a.apiJob)
 	mux.HandleFunc("GET /api/applications", a.apiApplications)
+	mux.HandleFunc("POST /api/applications/{id}/resend", a.apiResend)
 	mux.HandleFunc("GET /api/handover", a.apiHandover)
 	mux.HandleFunc("GET /api/metrics", a.apiMetrics)
 	mux.HandleFunc("GET /api/storage", a.apiStorage)
@@ -44,6 +45,7 @@ func (a *API) apiMux() http.Handler {
 	mux.HandleFunc("DELETE /api/accounts/{id}", a.apiAccountDelete)
 	mux.HandleFunc("PUT /api/accounts/{id}/secret", a.apiAccountSecret)
 	mux.HandleFunc("POST /api/accounts/{id}/test", a.apiAccountTest)
+	mux.HandleFunc("POST /api/accounts/{id}/test-imap", a.apiAccountTestIMAP)
 	mux.HandleFunc("POST /api/queue/send", a.apiQueueSend)
 
 	mux.HandleFunc("GET /api/samples", a.apiSamples)
@@ -188,10 +190,6 @@ func (a *API) apiJobs(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) apiJob(w http.ResponseWriter, r *http.Request) {
 	writeError(w, http.StatusNotFound, "not_found", "Stelle nicht gefunden")
-}
-
-func (a *API) apiApplications(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"applications": []any{}})
 }
 
 func (a *API) apiHandover(w http.ResponseWriter, r *http.Request) {

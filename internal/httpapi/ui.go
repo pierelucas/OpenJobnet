@@ -22,6 +22,7 @@ func (a *API) uiMux() http.Handler {
 	mux.HandleFunc("GET /{$}", a.dashboard)
 	mux.HandleFunc("GET /jobs", a.jobsPage)
 	mux.HandleFunc("GET /applications", a.applicationsPage)
+	mux.HandleFunc("POST /applications/{id}/resend", a.uiResend)
 	mux.HandleFunc("GET /portals", a.portalsPage)
 	mux.HandleFunc("GET /documents/cv", a.cvPage)
 	mux.HandleFunc("POST /documents/cv/upload", a.cvUpload)
@@ -89,11 +90,6 @@ func (a *API) dashboard(w http.ResponseWriter, r *http.Request) {
 func (a *API) jobsPage(w http.ResponseWriter, r *http.Request) {
 	p := a.basePage(r, "Stellen", "jobs")
 	_ = uiRender(w, "jobs", p)
-}
-
-func (a *API) applicationsPage(w http.ResponseWriter, r *http.Request) {
-	p := a.basePage(r, "Bewerbungen", "applications")
-	_ = uiRender(w, "applications", p)
 }
 
 type portalsData struct {

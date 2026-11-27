@@ -4,6 +4,7 @@ go 1.26.10
 
 require (
 	github.com/BurntSushi/toml v1.4.0
+	github.com/emersion/go-imap v1.2.1
 	github.com/emersion/go-smtp v0.26.0
 	github.com/wneessen/go-mail v0.6.2
 	modernc.org/sqlite v1.34.5

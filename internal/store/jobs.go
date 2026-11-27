@@ -20,20 +20,23 @@ type Job struct {
 }
 
 type Application struct {
-	ID         int64
-	JobID      int64
-	Attempt    int
-	Channel    string
-	Status     string
-	ToEmail    string
-	Subject    string
-	BodyText   string
-	BodyHTML   string
-	TemplateID string
-	RuleID     int64
-	SampleID   int64
-	CVId       int64
-	Error      string
+	ID            int64
+	JobID         int64
+	Attempt       int
+	Channel       string
+	Status        string
+	ToEmail       string
+	Subject       string
+	BodyText      string
+	BodyHTML      string
+	TemplateID    string
+	RuleID        int64
+	SampleID      int64
+	CVId          int64
+	Error         string
+	SMTPAccountID int64
+	QueuedAt      string
+	ManualResend  bool
 }
 
 func (s *Store) InsertJob(ctx context.Context, j Job) (int64, error) {
@@ -68,12 +71,18 @@ func (s *Store) CreateApplication(ctx context.Context, a Application) (int64, er
 	if a.Attempt == 0 {
 		a.Attempt = 1
 	}
+	manual := 0
+	if a.ManualResend {
+		manual = 1
+	}
 	res, err := s.db.ExecContext(ctx,
 		`INSERT INTO applications
-		 (job_id, attempt, channel, status, to_email, subject, body_text, body_html, template_id, rule_id, sample_id, cv_id, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		 (job_id, attempt, channel, status, to_email, subject, body_text, body_html, template_id, rule_id, sample_id, cv_id,
+		  smtp_account_id, queued_at, manual_resend, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		a.JobID, a.Attempt, a.Channel, a.Status, nullString(a.ToEmail), a.Subject, a.BodyText, a.BodyHTML,
-		nullString(a.TemplateID), nullInt64(a.RuleID), nullInt64(a.SampleID), nullInt64(a.CVId), now, now)
+		nullString(a.TemplateID), nullInt64(a.RuleID), nullInt64(a.SampleID), nullInt64(a.CVId),
+		nullInt64(a.SMTPAccountID), nullString(a.QueuedAt), manual, now, now)
 	if err != nil {
 		return 0, err
 	}
@@ -89,13 +98,17 @@ func (s *Store) AddArtifact(ctx context.Context, applicationID int64, kind, path
 
 func (s *Store) Application(ctx context.Context, id int64) (Application, error) {
 	var a Application
+	var manual int
 	err := s.db.QueryRowContext(ctx,
 		`SELECT id, job_id, attempt, channel, status, COALESCE(to_email,''), COALESCE(subject,''),
 		        COALESCE(body_text,''), COALESCE(body_html,''), COALESCE(template_id,''),
-		        COALESCE(rule_id,0), COALESCE(sample_id,0), COALESCE(cv_id,0), COALESCE(error,'')
+		        COALESCE(rule_id,0), COALESCE(sample_id,0), COALESCE(cv_id,0), COALESCE(error,''),
+		        COALESCE(smtp_account_id,0), COALESCE(queued_at,''), manual_resend
 		   FROM applications WHERE id = ?`, id).
 		Scan(&a.ID, &a.JobID, &a.Attempt, &a.Channel, &a.Status, &a.ToEmail, &a.Subject,
-			&a.BodyText, &a.BodyHTML, &a.TemplateID, &a.RuleID, &a.SampleID, &a.CVId, &a.Error)
+			&a.BodyText, &a.BodyHTML, &a.TemplateID, &a.RuleID, &a.SampleID, &a.CVId, &a.Error,
+			&a.SMTPAccountID, &a.QueuedAt, &manual)
+	a.ManualResend = manual == 1
 	return a, err
 }
 

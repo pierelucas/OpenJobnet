@@ -7,6 +7,13 @@ import (
 	"fmt"
 )
 
+func (a Account) IMAPUser() string {
+	if a.IMAPUsername != "" {
+		return a.IMAPUsername
+	}
+	return a.Username
+}
+
 type Account struct {
 	ID                 int64
 	Label              string

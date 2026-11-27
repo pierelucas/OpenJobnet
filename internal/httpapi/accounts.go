@@ -95,7 +95,7 @@ func (a *API) apiAccountSecret(w http.ResponseWriter, r *http.Request) {
 	if !a.decode(w, r, &body) {
 		return
 	}
-	if err := a.App.UpdateAccount(r.Context(), store.Account{ID: id}, body.Password, body.IMAPPassword); err != nil {
+	if err := a.App.SetAccountSecret(r.Context(), id, body.Password, body.IMAPPassword); err != nil {
 		writeError(w, http.StatusBadRequest, "account", err.Error())
 		return
 	}

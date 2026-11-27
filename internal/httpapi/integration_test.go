@@ -160,6 +160,20 @@ func TestUploadAndPreview(t *testing.T) {
 	}
 }
 
+func TestMCPCannotResend(t *testing.T) {
+	_, srv := newTestAPI(t)
+	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/applications/1/resend", nil)
+	req.Header.Set("Authorization", "Bearer t0ken")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("mcp resend = %d", resp.StatusCode)
+	}
+}
+
 func TestAPISettingsRejectsIncompleteSender(t *testing.T) {
 	_, srv := newTestAPI(t)
 	body, _ := json.Marshal(map[string]string{"name": ""})

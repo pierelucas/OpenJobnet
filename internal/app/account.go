@@ -53,6 +53,26 @@ func (a *App) UpdateAccount(ctx context.Context, in store.Account, password, ima
 	return secret.Save(a.SecretsPath, sec)
 }
 
+// SetAccountSecret ändert nur die Zugangsdaten, nicht die Kontometadaten.
+func (a *App) SetAccountSecret(ctx context.Context, id int64, password, imapPassword string) error {
+	if _, err := a.Store.Account(ctx, id); err != nil {
+		return err
+	}
+	sec, err := secret.Load(a.SecretsPath)
+	if err != nil {
+		return err
+	}
+	cur := sec.SMTP[fmt.Sprint(id)]
+	if password != "" {
+		cur.Password = password
+	}
+	if imapPassword != "" {
+		cur.IMAPPassword = imapPassword
+	}
+	sec.SMTP[fmt.Sprint(id)] = cur
+	return secret.Save(a.SecretsPath, sec)
+}
+
 func (a *App) writeAccountSecret(id int64, password, imapPassword string) error {
 	sec, err := secret.Load(a.SecretsPath)
 	if err != nil {

@@ -2,11 +2,51 @@
 <div class="Pagehead">
   <h1 class="Pagehead-title">Bewerbungen</h1>
 </div>
+
+<div class="Box mb-3">
+  <div class="Box-body">
+    <a class="btn btn-sm {{if not .Data.Filter}}btn-primary{{end}}" href="/applications">Alle</a>
+    <a class="btn btn-sm {{if eq .Data.Filter "drafted"}}btn-primary{{end}}" href="/applications?status=drafted">Entwürfe</a>
+    <a class="btn btn-sm {{if eq .Data.Filter "sent"}}btn-primary{{end}}" href="/applications?status=sent">Gesendet</a>
+    <a class="btn btn-sm {{if eq .Data.Filter "failed"}}btn-primary{{end}}" href="/applications?status=failed">Fehler</a>
+    <a class="btn btn-sm {{if eq .Data.Filter "bounced"}}btn-primary{{end}}" href="/applications?status=bounced">Unzustellbar</a>
+    <a class="btn btn-sm {{if eq .Data.Filter "uncertain"}}btn-primary{{end}}" href="/applications?status=uncertain">Ungewiss</a>
+  </div>
+</div>
+
 <div class="Box">
+  {{if .Data.Rows}}
+  <table class="Table">
+    <thead><tr><th>Stelle</th><th>Empfänger</th><th>Status</th><th>Versuche</th><th>Fehler</th><th></th></tr></thead>
+    <tbody>
+      {{range .Data.Rows}}
+      <tr>
+        <td><strong>{{.Title}}</strong><br><span class="color-fg-muted">{{.Company}}</span></td>
+        <td>{{.ToEmail}}</td>
+        <td>
+          {{if or (eq .Status "sent") (eq .Status "drafted")}}<span class="State State--open">{{.Status}}</span>
+          {{else if or (eq .Status "queued") (eq .Status "sending")}}<span class="Label Label--attention">{{.Status}}</span>
+          {{else}}<span class="State State--closed">{{.Status}}</span>{{end}}
+        </td>
+        <td>{{.Attempt}}{{if .ManualResend}} <span class="Label">manuell</span>{{end}}</td>
+        <td class="color-fg-muted">{{.Error}}</td>
+        <td class="text-right">
+          {{if or (eq .Status "bounced") (eq .Status "failed") (eq .Status "uncertain")}}
+          <form method="post" action="/applications/{{.ID}}/resend" class="d-inline">
+            <button class="btn btn-sm" type="submit">Neu senden</button>
+          </form>
+          {{end}}
+        </td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+  {{else}}
   <div class="blankslate">
     {{icon "mail"}}
-    <h2 class="blankslate-heading">Noch keine Bewerbungen</h2>
-    <p>Entwürfe und versendete Bewerbungen erscheinen hier, sobald Stellen erzeugt oder eingereiht werden.</p>
+    <h2 class="blankslate-heading">Keine Bewerbung in dieser Ansicht</h2>
+    <p>Entwürfe entstehen aus einer Stelle, versendete Einträge aus der Queue.</p>
   </div>
+  {{end}}
 </div>
 {{end}}
