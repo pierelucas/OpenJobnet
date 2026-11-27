@@ -28,6 +28,9 @@ func (a *API) apiMux() http.Handler {
 	mux.HandleFunc("GET /api/portals", a.apiPortals)
 	mux.HandleFunc("GET /api/jobs", a.apiJobs)
 	mux.HandleFunc("GET /api/jobs/{id}", a.apiJob)
+	mux.HandleFunc("GET /api/runs", a.apiRuns)
+	mux.HandleFunc("POST /api/runs", a.apiRuns)
+	mux.HandleFunc("POST /api/runs/{id}/{action}", a.apiRunAction)
 	mux.HandleFunc("GET /api/applications", a.apiApplications)
 	mux.HandleFunc("POST /api/applications/{id}/resend", a.apiResend)
 	mux.HandleFunc("GET /api/handover", a.apiHandover)
@@ -185,11 +188,23 @@ func (a *API) apiPortals(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) apiJobs(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"jobs": []any{}})
+	list, err := a.App.Store.Jobs(r.Context(), r.URL.Query().Get("status"), r.URL.Query().Get("q"))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "jobs", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"jobs": list})
 }
 
 func (a *API) apiJob(w http.ResponseWriter, r *http.Request) {
-	writeError(w, http.StatusNotFound, "not_found", "Stelle nicht gefunden")
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	job, err := a.App.Store.Job(r.Context(), id)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "not_found", "Stelle nicht gefunden")
+		return
+	}
+	contacts, _ := a.App.Store.Contacts(r.Context(), id)
+	writeJSON(w, http.StatusOK, map[string]any{"job": job, "contacts": contacts})
 }
 
 func (a *API) apiHandover(w http.ResponseWriter, r *http.Request) {

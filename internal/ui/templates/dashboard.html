@@ -3,22 +3,62 @@
   <h1 class="Pagehead-title">Lauf</h1>
 </div>
 
-{{if .Data.Running}}
-  <div class="flash flash-success mb-3">Lauf aktiv: {{.Data.Mode}}</div>
-{{else}}
-  <div class="Box mb-3">
-    <div class="Box-body">
-      <p class="mb-0">Kein aktiver Lauf.</p>
-      <p class="color-fg-muted mb-0">Ein Lauf verbindet Portal, Suchprofil und Modus.</p>
-    </div>
+{{if .Data.HasRun}}
+<div class="Box mb-3">
+  <div class="Box-header">
+    <h2 class="h5 mb-0">Aktiver Lauf #{{.Data.Run.ID}}</h2>
   </div>
+  <div class="Box-body">
+    <p>
+      Modus: <strong>{{.Data.Run.Mode}}</strong>
+      · Status:
+      {{if eq .Data.Run.Status "running"}}<span class="State State--open">läuft</span>
+      {{else if eq .Data.Run.Status "paused"}}<span class="Label Label--attention">pausiert</span>
+      {{else if eq .Data.Run.Status "needs_human"}}<span class="Label Label--attention">Handover</span>
+      {{else}}<span class="State State--closed">{{.Data.Run.Status}}</span>{{end}}
+    </p>
+    <form method="post" action="/runs/{{.Data.Run.ID}}/pause" class="d-inline"><button class="btn" type="submit">Pausieren</button></form>
+    <form method="post" action="/runs/{{.Data.Run.ID}}/resume" class="d-inline"><button class="btn" type="submit">Fortfahren</button></form>
+    <form method="post" action="/runs/{{.Data.Run.ID}}/stop" class="d-inline"><button class="btn btn-danger" type="submit">Stoppen</button></form>
+  </div>
+</div>
+{{else}}
+<div class="flash mb-3">Kein aktiver Lauf.</div>
 {{end}}
 
 <div class="Box">
   <div class="Box-header"><h2 class="h5 mb-0">Neuer Lauf</h2></div>
   <div class="Box-body">
-    <p class="color-fg-muted">Suchen, Erzeugen und Senden werden hier gestartet. Die Suche wird mit dem Arbeitsagentur-Adapter verbunden.</p>
-    <button class="btn btn-primary" type="button" disabled>Lauf starten</button>
+    <form method="post" action="/runs">
+      <div class="form-group">
+        <label class="form-label" for="run-portal">Portal</label>
+        <select class="form-control input-block" id="run-portal" name="portal_id">
+          <option value="arbeitsagentur">Arbeitsagentur</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="run-profile">Suchprofil</label>
+        <select class="form-control input-block" id="run-profile" name="search_profile_id">
+          {{range .Data.Profiles}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="run-mode">Modus</label>
+        <select class="form-control input-block" id="run-mode" name="mode">
+          <option value="search">Suchen</option>
+          <option value="generate">Suchen und erzeugen</option>
+          <option value="full_auto">Full Auto: suchen, erzeugen, senden</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="run-account">Mailkonto (für Full Auto)</label>
+        <select class="form-control input-block" id="run-account" name="smtp_account_id">
+          <option value="0">— keines —</option>
+          {{range .Data.Accounts}}<option value="{{.ID}}">{{.Label}} ({{.FromAddress}})</option>{{end}}
+        </select>
+      </div>
+      <button class="btn btn-primary" type="submit">Lauf starten</button>
+    </form>
   </div>
 </div>
 {{end}}

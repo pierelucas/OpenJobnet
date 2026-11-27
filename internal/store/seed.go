@@ -29,4 +29,10 @@ ON CONFLICT(key) DO NOTHING;
 INSERT INTO settings (key, value)
 SELECT 'active_rule_id', CAST(id AS TEXT) FROM letter_rules ORDER BY id LIMIT 1
 ON CONFLICT(key) DO NOTHING;
+
+INSERT INTO search_profiles (portal_id, name, query_json, created_at, updated_at)
+SELECT 'arbeitsagentur', 'Standard IT Minden',
+       '{"was":"it","wo":"minden","umkreis_km":25,"size":25,"max_pages":3}',
+       strftime('%Y-%m-%dT%H:%M:%SZ','now'), strftime('%Y-%m-%dT%H:%M:%SZ','now')
+WHERE NOT EXISTS (SELECT 1 FROM search_profiles);
 `

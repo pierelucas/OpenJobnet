@@ -16,7 +16,9 @@ import (
 	"github.com/pierelucas/SpamThatJob/internal/httpapi"
 	"github.com/pierelucas/SpamThatJob/internal/imap"
 	"github.com/pierelucas/SpamThatJob/internal/queue"
+	"github.com/pierelucas/SpamThatJob/internal/run"
 	"github.com/pierelucas/SpamThatJob/internal/secret"
+	"github.com/pierelucas/SpamThatJob/internal/source/arbeitsagentur"
 	"github.com/pierelucas/SpamThatJob/internal/store"
 	"github.com/pierelucas/SpamThatJob/worker"
 )
@@ -113,9 +115,18 @@ func (d *Daemon) Run(ctx context.Context) error {
 		return fmt.Errorf("recover: %w", err)
 	}
 
+	runner := &run.Runner{
+		Store:  st,
+		App:    d.app,
+		Source: arbeitsagentur.New(),
+		Queue:  d.queue,
+		Log:    log.Default(),
+	}
+
 	d.api = &httpapi.API{
 		App:      d.app,
 		Queue:    d.queue,
+		Runner:   runner,
 		Token:    d.token,
 		Version:  d.version,
 		Headless: d.Headless,

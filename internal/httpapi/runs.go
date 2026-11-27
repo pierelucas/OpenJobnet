@@ -1,0 +1,224 @@
+package httpapi
+
+import (
+	"context"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/pierelucas/SpamThatJob/internal/run"
+	"github.com/pierelucas/SpamThatJob/internal/store"
+)
+
+type runBody struct {
+	PortalID         string `json:"portal_id"`
+	SearchProfileID  int64  `json:"search_profile_id"`
+	Mode             string `json:"mode"`
+	SMTPAccountID    int64  `json:"smtp_account_id"`
+	BrowserProfileID int64  `json:"browser_profile_id"`
+}
+
+func (b runBody) valid() bool {
+	if b.PortalID == "" || b.SearchProfileID == 0 {
+		return false
+	}
+	switch b.Mode {
+	case "search", "generate", "full_auto":
+		return true
+	}
+	return false
+}
+
+func (a *API) startRun(w http.ResponseWriter, r *http.Request, body runBody, actor string) {
+	if !body.valid() {
+		writeError(w, http.StatusBadRequest, "bad_run", "portal_id, search_profile_id und ein gültiger Modus sind Pflicht")
+		return
+	}
+	if body.Mode == "full_auto" && actor == "agent" {
+		writeError(w, http.StatusForbidden, "agent_cannot_arm_send", "Full Auto ist nur über die UI erlaubt")
+		return
+	}
+	if body.Mode == "full_auto" && body.SMTPAccountID == 0 {
+		writeError(w, http.StatusBadRequest, "smtp_missing", "Full Auto braucht ein Mailkonto")
+		return
+	}
+	id, err := a.App.Store.CreateRun(r.Context(), body.PortalID, body.SearchProfileID, body.Mode, body.SMTPAccountID, body.BrowserProfileID)
+	if err != nil {
+		writeError(w, http.StatusConflict, "run", err.Error())
+		return
+	}
+	if a.Runner != nil {
+		go func() {
+			if err := a.Runner.Execute(context.Background(), id); err != nil {
+				writeError(w, http.StatusInternalServerError, "run", err.Error())
+			}
+		}()
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"id": id})
+}
+
+func (a *API) apiRuns(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet {
+		run, ok, err := a.App.Store.ActiveRun(r.Context())
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "run", err.Error())
+			return
+		}
+		if !ok {
+			writeJSON(w, http.StatusOK, nil)
+			return
+		}
+		writeJSON(w, http.StatusOK, run)
+		return
+	}
+	var body runBody
+	if !a.decode(w, r, &body) {
+		return
+	}
+	actor := "user"
+	if strings.TrimSpace(r.Header.Get("Authorization")) != "" {
+		actor = "agent"
+	}
+	a.startRun(w, r, body, actor)
+}
+
+func (a *API) apiRunAction(w http.ResponseWriter, r *http.Request) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	action := r.PathValue("action")
+	from, to := "", ""
+	switch action {
+	case "pause":
+		from, to = "running", "paused"
+	case "resume":
+		from, to = "paused", "running"
+	case "stop":
+		from, to = "", "stopped"
+	default:
+		writeError(w, http.StatusNotFound, "not_found", "unbekannte Aktion")
+		return
+	}
+	if err := a.App.Transition(r.Context(), "run", id, from, to, action, "user", ""); err != nil {
+		writeError(w, http.StatusConflict, "run", err.Error())
+		return
+	}
+	if to == "running" && a.Runner != nil {
+		go func() {
+			_ = a.Runner.Execute(context.Background(), id)
+		}()
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// UI
+
+type dashboardData struct {
+	HasRun   bool
+	Run      store.Run
+	Profiles []store.SearchProfile
+	Accounts []store.Account
+}
+
+func (a *API) dashboard(w http.ResponseWriter, r *http.Request) {
+	p := a.basePage(r, "Lauf", "run")
+	profiles, err := a.App.Store.SearchProfiles(r.Context())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	accounts, err := a.App.Accounts(r.Context())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	active, ok, err := a.App.Store.ActiveRun(r.Context())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	data := dashboardData{Profiles: profiles, Accounts: accounts}
+	if ok {
+		data.HasRun = true
+		data.Run = active
+	}
+	p.Data = data
+	_ = uiRender(w, "dashboard", p)
+}
+
+func (a *API) uiRunStart(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad form", http.StatusBadRequest)
+		return
+	}
+	profileID, _ := strconv.ParseInt(r.FormValue("search_profile_id"), 10, 64)
+	accountID, _ := strconv.ParseInt(r.FormValue("smtp_account_id"), 10, 64)
+	body := runBody{
+		PortalID:        r.FormValue("portal_id"),
+		SearchProfileID: profileID,
+		Mode:            r.FormValue("mode"),
+		SMTPAccountID:   accountID,
+	}
+	if !body.valid() {
+		redirectMsg(w, r, "/", "Bitte Portal, Profil und Modus wählen.", "error")
+		return
+	}
+	if body.Mode == "full_auto" && accountID == 0 {
+		redirectMsg(w, r, "/", "Full Auto braucht ein Mailkonto.", "error")
+		return
+	}
+	id, err := a.App.Store.CreateRun(r.Context(), body.PortalID, body.SearchProfileID, body.Mode, accountID, 0)
+	if err != nil {
+		redirectMsg(w, r, "/", err.Error(), "error")
+		return
+	}
+	if a.Runner != nil {
+		go func() { _ = a.Runner.Execute(context.Background(), id) }()
+	}
+	redirectMsg(w, r, "/", "Lauf gestartet.", "success")
+}
+
+func (a *API) uiRunAction(w http.ResponseWriter, r *http.Request) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	action := r.PathValue("action")
+	from, to := "", ""
+	switch action {
+	case "pause":
+		from, to = "running", "paused"
+	case "resume":
+		from, to = "paused", "running"
+	case "stop":
+		from, to = "", "stopped"
+	default:
+		redirectMsg(w, r, "/", "Unbekannte Aktion.", "error")
+		return
+	}
+	if err := a.App.Transition(r.Context(), "run", id, from, to, action, "user", ""); err != nil {
+		redirectMsg(w, r, "/", err.Error(), "error")
+		return
+	}
+	if to == "running" && a.Runner != nil {
+		go func() { _ = a.Runner.Execute(context.Background(), id) }()
+	}
+	redirectMsg(w, r, "/", "Lauf "+action+".", "success")
+}
+
+// uiJobs zeigt die Treffer.
+type jobsData struct {
+	Jobs   []store.JobRow
+	Filter string
+	Query  string
+}
+
+func (a *API) jobsPage(w http.ResponseWriter, r *http.Request) {
+	p := a.basePage(r, "Stellen", "jobs")
+	filter := r.URL.Query().Get("status")
+	query := r.URL.Query().Get("q")
+	list, err := a.App.Store.Jobs(r.Context(), filter, query)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	p.Data = jobsData{Jobs: list, Filter: filter, Query: query}
+	_ = uiRender(w, "jobs", p)
+}
+
+var _ = run.Runner{}

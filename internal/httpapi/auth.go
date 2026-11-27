@@ -7,6 +7,7 @@ import (
 
 	"github.com/pierelucas/SpamThatJob/internal/app"
 	"github.com/pierelucas/SpamThatJob/internal/queue"
+	"github.com/pierelucas/SpamThatJob/internal/run"
 	"github.com/pierelucas/SpamThatJob/internal/secret"
 )
 
@@ -15,6 +16,7 @@ const sessionCookie = "stj_session"
 type API struct {
 	App      *app.App
 	Queue    *queue.Sender
+	Runner   *run.Runner
 	Token    string
 	Version  string
 	Headless bool

@@ -20,23 +20,24 @@ type Job struct {
 }
 
 type Application struct {
-	ID            int64
-	JobID         int64
-	Attempt       int
-	Channel       string
-	Status        string
-	ToEmail       string
-	Subject       string
-	BodyText      string
-	BodyHTML      string
-	TemplateID    string
-	RuleID        int64
-	SampleID      int64
-	CVId          int64
-	Error         string
-	SMTPAccountID int64
-	QueuedAt      string
-	ManualResend  bool
+	ID             int64
+	JobID          int64
+	Attempt        int
+	Channel        string
+	Status         string
+	ToEmail        string
+	Subject        string
+	BodyText       string
+	BodyHTML       string
+	TemplateID     string
+	RuleID         int64
+	SampleID       int64
+	CVId           int64
+	Error          string
+	SMTPAccountID  int64
+	QueuedAt       string
+	ManualResend   bool
+	AgentSessionID string
 }
 
 func (s *Store) InsertJob(ctx context.Context, j Job) (int64, error) {
@@ -78,11 +79,11 @@ func (s *Store) CreateApplication(ctx context.Context, a Application) (int64, er
 	res, err := s.db.ExecContext(ctx,
 		`INSERT INTO applications
 		 (job_id, attempt, channel, status, to_email, subject, body_text, body_html, template_id, rule_id, sample_id, cv_id,
-		  smtp_account_id, queued_at, manual_resend, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		  smtp_account_id, queued_at, manual_resend, agent_session_id, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		a.JobID, a.Attempt, a.Channel, a.Status, nullString(a.ToEmail), a.Subject, a.BodyText, a.BodyHTML,
 		nullString(a.TemplateID), nullInt64(a.RuleID), nullInt64(a.SampleID), nullInt64(a.CVId),
-		nullInt64(a.SMTPAccountID), nullString(a.QueuedAt), manual, now, now)
+		nullInt64(a.SMTPAccountID), nullString(a.QueuedAt), manual, nullString(a.AgentSessionID), now, now)
 	if err != nil {
 		return 0, err
 	}

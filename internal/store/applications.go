@@ -70,6 +70,13 @@ func (s *Store) Applications(ctx context.Context, status string) ([]ApplicationR
 	return out, rows.Err()
 }
 
+func (s *Store) SetApplicationBody(ctx context.Context, id int64, html, text string) error {
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE applications SET body_html=?, body_text=?, updated_at=? WHERE id=?`,
+		html, text, time.Now().UTC().Format(time.RFC3339), id)
+	return err
+}
+
 func (s *Store) MaxAttempt(ctx context.Context, jobID int64) (int, error) {
 	var n sql.NullInt64
 	err := s.db.QueryRowContext(ctx, `SELECT MAX(attempt) FROM applications WHERE job_id=?`, jobID).Scan(&n)

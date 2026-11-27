@@ -20,6 +20,8 @@ import (
 func (a *API) uiMux() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", a.dashboard)
+	mux.HandleFunc("POST /runs", a.uiRunStart)
+	mux.HandleFunc("POST /runs/{id}/{action}", a.uiRunAction)
 	mux.HandleFunc("GET /jobs", a.jobsPage)
 	mux.HandleFunc("GET /applications", a.applicationsPage)
 	mux.HandleFunc("POST /applications/{id}/resend", a.uiResend)
@@ -74,22 +76,6 @@ func redirectMsg(w http.ResponseWriter, r *http.Request, target, msg, kind strin
 		q.Set("kind", kind)
 	}
 	http.Redirect(w, r, target+"?"+q.Encode(), http.StatusSeeOther)
-}
-
-type dashboardData struct {
-	Running bool
-	Mode    string
-}
-
-func (a *API) dashboard(w http.ResponseWriter, r *http.Request) {
-	p := a.basePage(r, "Lauf", "run")
-	p.Data = dashboardData{}
-	_ = uiRender(w, "dashboard", p)
-}
-
-func (a *API) jobsPage(w http.ResponseWriter, r *http.Request) {
-	p := a.basePage(r, "Stellen", "jobs")
-	_ = uiRender(w, "jobs", p)
 }
 
 type portalsData struct {
