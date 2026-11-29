@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"time"
 )
 
@@ -15,6 +17,8 @@ type Job struct {
 	URL         string
 	ExternalURL string
 	RawJSON     string
+	DetailJSON  string
+	EnrichedAt  string
 	Status      string
 	Channel     string
 }
@@ -124,10 +128,14 @@ func (s *Store) Job(ctx context.Context, id int64) (Job, error) {
 	var channel, raw string
 	err := s.db.QueryRowContext(ctx,
 		`SELECT id, portal_id, external_id, COALESCE(title,''), COALESCE(company,''), COALESCE(location,''),
-		        COALESCE(url,''), COALESCE(external_url,''), COALESCE(raw_json,''), status, COALESCE(channel,'')
+		        COALESCE(url,''), COALESCE(external_url,''), COALESCE(raw_json,''), status, COALESCE(channel,''),
+		        COALESCE(detail_json,''), COALESCE(enriched_at,'')
 		   FROM jobs WHERE id = ?`, id).
 		Scan(&j.ID, &j.PortalID, &j.ExternalID, &j.Title, &j.Company, &j.Location,
-			&j.URL, &j.ExternalURL, &raw, &j.Status, &channel)
+			&j.URL, &j.ExternalURL, &raw, &j.Status, &channel, &j.DetailJSON, &j.EnrichedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return j, ErrNotFound
+	}
 	if err != nil {
 		return j, err
 	}

@@ -81,6 +81,19 @@ type PageCandidate struct {
 	Mailto  bool   `json:"mailto"`
 }
 
+// PageSpec sagt dem Worker, welche Seite er öffnet, welchen Cookie-Hinweis
+// er ablehnen darf (§9.2) und in welchem Block Kontakte stehen.
+type PageSpec struct {
+	URL string
+	// ConsentRejectSelector ist der Knopf, der nur notwendige Cookies lässt.
+	ConsentRejectSelector string
+	// ContactSelector begrenzt die Suche nach Adressen auf den Kontaktblock.
+	ContactSelector string
+	// ContactHeading wird jedem Kandidaten aus dem Block als Kontext
+	// vorangestellt, z. B. „Informationen zur Bewerbung“.
+	ContactHeading string
+}
+
 // Source ist die Schnittstelle aus ARCHITECTURE §6.
 type Source interface {
 	ID() string
@@ -94,9 +107,9 @@ type Provider interface {
 	Info() Info
 	// ParseQuery liest das portal-spezifische query_json eines Suchprofils.
 	ParseQuery(queryJSON string) (Query, error)
-	// DetailPageURL ist die Seite, die der Worker öffnet, wenn das JSON keine
-	// Bewerbungsadresse hat. Leer heißt: kein Browserweg.
-	DetailPageURL(job store.Job) string
+	// DetailPage beschreibt die Seite, die der Worker öffnet, wenn das JSON
+	// keine Bewerbungsadresse hat. Leere URL heißt: kein Browserweg.
+	DetailPage(job store.Job) PageSpec
 	// ContactsFromPage bewertet die Kandidaten des Workers nach denselben
 	// Regeln wie das JSON. Nur sichtbare Bewerbungskontakte zählen.
 	ContactsFromPage(cands []PageCandidate) []Contact

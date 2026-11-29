@@ -19,8 +19,8 @@ func (s stubProvider) Search(context.Context, Query, int) ([]Listing, bool, erro
 	return nil, true, nil
 }
 func (s stubProvider) Enrich(context.Context, store.Job) (Detail, error) { return Detail{}, nil }
-func (s stubProvider) DetailPageURL(store.Job) string                  { return "" }
-func (s stubProvider) ContactsFromPage([]PageCandidate) []Contact      { return nil }
+func (s stubProvider) DetailPage(store.Job) PageSpec                     { return PageSpec{} }
+func (s stubProvider) ContactsFromPage([]PageCandidate) []Contact        { return nil }
 
 func TestRegistry(t *testing.T) {
 	r := NewRegistry(stubProvider{"b"}, stubProvider{"a"})

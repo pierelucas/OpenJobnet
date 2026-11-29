@@ -64,6 +64,9 @@ func (s *Store) migrate(ctx context.Context) error {
 	if _, err := s.db.ExecContext(ctx, schemaSQL); err != nil {
 		return fmt.Errorf("schema: %w", err)
 	}
+	if err := s.migrateColumns(ctx); err != nil {
+		return fmt.Errorf("migrate: %w", err)
+	}
 	_, err := s.db.ExecContext(ctx, seedSQL)
 	if err != nil {
 		return fmt.Errorf("seed: %w", err)

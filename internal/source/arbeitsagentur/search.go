@@ -283,11 +283,21 @@ func parseDetail(body []byte) (source.Detail, error) {
 	return out, nil
 }
 
-func (a *Adapter) DetailPageURL(job store.Job) string {
+// DetailPage nutzt die beobachteten Kennungen der BA-Detailseite
+// (2026-11-29): Kontaktblock `#jobdetails-kontaktdaten-block` mit der
+// Überschrift „Informationen zur Bewerbung“; davor steht eine
+// Sicherheitsabfrage (`#captchaForm`). Der Cookie-Hinweis wird mit „Alle
+// Cookies ablehnen“ geschlossen.
+func (a *Adapter) DetailPage(job store.Job) source.PageSpec {
 	if job.ExternalID == "" {
-		return ""
+		return source.PageSpec{}
 	}
-	return DetailPageBaseURL + url.PathEscape(job.ExternalID)
+	return source.PageSpec{
+		URL:                   DetailPageBaseURL + url.PathEscape(job.ExternalID),
+		ConsentRejectSelector: `button[data-testid="bahf-cookie-disclaimer-btn-ablehnen"]`,
+		ContactSelector:       "#jobdetails-kontaktdaten-block",
+		ContactHeading:        "Informationen zur Bewerbung",
+	}
 }
 
 func (a *Adapter) ContactsFromPage(cands []source.PageCandidate) []source.Contact {
