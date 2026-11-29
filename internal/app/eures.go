@@ -75,8 +75,10 @@ func euresClass(err error) string {
 // enrichViaEURES holt Kontakte einer BA-Stelle über EURES, wenn das JSON
 // keine Bewerbungsadresse hatte. Fehler halten die Anreicherung nicht auf:
 // die Stelle geht weiter zum Browserweg oder nach `needs_contact`.
-// Gespeichert werden nur E-Mail-Kontakte mit source=eures.
-func (a *App) enrichViaEURES(ctx context.Context, jobID int64, d source.Detail) {
+// Gespeichert werden nur E-Mail-Kontakte mit source=eures. Verneint der
+// Bewerbungshinweis der Quelle den Mailweg, bekommen sie kein
+// Bewerbungsflag; ist er widersprüchlich, werden sie verworfen.
+func (a *App) enrichViaEURES(ctx context.Context, jobID int64, prov source.Provider, d source.Detail) {
 	if !a.EURESEnabled(ctx) {
 		return
 	}
@@ -92,6 +94,7 @@ func (a *App) enrichViaEURES(ctx context.Context, jobID int64, d source.Detail) 
 		a.logf("enrich %d: eures: %s", jobID, euresClass(err))
 		return
 	}
+	contacts = source.GateContacts(contacts, source.HintIntent(prov, d.RawJSON))
 	if len(contacts) == 0 {
 		return
 	}

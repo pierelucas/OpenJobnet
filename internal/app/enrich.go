@@ -184,7 +184,7 @@ func (a *App) EnrichJob(ctx context.Context, jobID int64, opt EnrichOptions) (En
 	// BA-Stelle ohne Bewerbungsadresse im JSON: EURES-Kontaktweg (§6.4),
 	// vor dem Browserweg mit Sicherheitsabfrage.
 	if email == "" && derr == nil && (detail.BARefnr != "" || detail.EURESID != "") {
-		a.enrichViaEURES(ctx, jobID, detail)
+		a.enrichViaEURES(ctx, jobID, prov, detail)
 		email, _ = a.Store.ApplicationEmail(ctx, jobID)
 	}
 	spec := prov.DetailPage(job)
@@ -280,7 +280,12 @@ func (a *App) readPageContacts(ctx context.Context, jobID int64, prov source.Pro
 	for _, c := range cands {
 		in = append(in, source.PageCandidate{Email: c.Email, Context: c.Context, Mailto: c.Mailto})
 	}
-	if err := a.Store.SaveEnrichment(ctx, jobID, "", "", toNewContacts(prov.ContactsFromPage(in))); err != nil {
+	contacts := prov.ContactsFromPage(in)
+	// Der Bewerbungshinweis im Detail-JSON gilt auch für die Seite.
+	if job, err := a.Store.Job(ctx, jobID); err == nil {
+		contacts = source.GateContacts(contacts, source.HintIntent(prov, job.DetailJSON))
+	}
+	if err := a.Store.SaveEnrichment(ctx, jobID, "", "", toNewContacts(contacts)); err != nil {
 		a.logf("enrich %d: save page contacts: %v", jobID, err)
 	}
 }
