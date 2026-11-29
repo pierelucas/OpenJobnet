@@ -20,7 +20,9 @@ type loginOnly struct{ apiOnly }
 func (loginOnly) Info() source.Info {
 	return source.Info{ID: "arbeitsagentur", NeedsLogin: true}
 }
-func (loginOnly) Login() source.LoginSpec { return source.LoginSpec{URL: "https://portal.example/login"} }
+func (loginOnly) Login() source.LoginSpec {
+	return source.LoginSpec{URL: "https://portal.example/login"}
+}
 
 func TestQueueStatusReportsExpiredLogin(t *testing.T) {
 	ctx := context.Background()
