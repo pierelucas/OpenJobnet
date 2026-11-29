@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/pierelucas/SpamThatJob/internal/source"
 	"github.com/pierelucas/SpamThatJob/internal/source/eures"
@@ -12,7 +13,7 @@ import (
 // EURESPath ist der EURES-Kontaktweg (§6.4, internal/source/eures).
 type EURESPath interface {
 	Contacts(ctx context.Context, id string) ([]source.Contact, error)
-	Status(ctx context.Context) eures.Status
+	Snapshot(ctx context.Context) eures.State
 }
 
 // SettingEURES schaltet den Weg: "0" aus, sonst an (Voreinstellung an,
@@ -21,9 +22,13 @@ const SettingEURES = "eures_contacts"
 
 // EURESStatus ist der Zustand für UI, API und MCP.
 type EURESStatus struct {
-	Available bool `json:"available"`
-	Enabled   bool `json:"enabled"`
-	eures.Status
+	Available     bool      `json:"available"`
+	Enabled       bool      `json:"enabled"`
+	RequestsToday int       `json:"requests_today"`
+	DailyLimit    int       `json:"daily_limit"`
+	BackoffUntil  time.Time `json:"backoff_until,omitempty"`
+	Blocked       bool      `json:"blocked"`
+	BlockReason   string    `json:"block_reason,omitempty"`
 }
 
 // EURESEnabled sagt, ob der Weg an ist.
@@ -50,7 +55,9 @@ func (a *App) SetEURESEnabled(ctx context.Context, on bool) error {
 func (a *App) EURESState(ctx context.Context) EURESStatus {
 	out := EURESStatus{Available: a.EURES != nil, Enabled: a.EURESEnabled(ctx)}
 	if a.EURES != nil {
-		out.Status = a.EURES.Status(ctx)
+		st := a.EURES.Snapshot(ctx)
+		out.RequestsToday, out.DailyLimit, out.BackoffUntil = st.RequestsToday, st.DailyLimit, st.BackoffUntil
+		out.Blocked, out.BlockReason = st.Blocked, st.BlockReason
 	}
 	return out
 }

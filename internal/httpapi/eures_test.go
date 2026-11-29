@@ -14,8 +14,8 @@ import (
 type stubEURES struct{}
 
 func (stubEURES) Contacts(context.Context, string) ([]source.Contact, error) { return nil, nil }
-func (stubEURES) Status(context.Context) eures.Status {
-	return eures.Status{RequestsToday: 3, DailyLimit: 50}
+func (stubEURES) Snapshot(context.Context) eures.State {
+	return eures.State{RequestsToday: 3, DailyLimit: 50}
 }
 
 // EURES-Schalter: lesen mit Bearer, schalten nur aus der UI-Sitzung.

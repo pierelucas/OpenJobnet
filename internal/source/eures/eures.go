@@ -114,8 +114,8 @@ func New(counter Counter) *Client {
 	}
 }
 
-// Status ist der Zustand für UI, API und MCP. Er enthält keine Stellendaten.
-type Status struct {
+// State ist der Zustand für UI, API und MCP. Er enthält keine Stellendaten.
+type State struct {
 	RequestsToday int       `json:"requests_today"`
 	DailyLimit    int       `json:"daily_limit"`
 	BackoffUntil  time.Time `json:"backoff_until,omitempty"`
@@ -161,11 +161,11 @@ func (c *Client) interval() time.Duration {
 	return c.MinInterval
 }
 
-// Status liest den Zustand.
-func (c *Client) Status(ctx context.Context) Status {
+// Snapshot liest den Zustand.
+func (c *Client) Snapshot(ctx context.Context) State {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	st := Status{DailyLimit: c.limit(), Blocked: c.blocked != "", BlockReason: c.blocked}
+	st := State{DailyLimit: c.limit(), Blocked: c.blocked != "", BlockReason: c.blocked}
 	if c.now().Before(c.backoffUntil) {
 		st.BackoffUntil = c.backoffUntil
 	}

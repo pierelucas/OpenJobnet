@@ -22,7 +22,7 @@ func (f *fakeEURESPath) Contacts(_ context.Context, id string) ([]source.Contact
 	f.ids = append(f.ids, id)
 	return f.contacts, f.err
 }
-func (f *fakeEURESPath) Status(context.Context) eures.Status { return eures.Status{DailyLimit: 50} }
+func (f *fakeEURESPath) Snapshot(context.Context) eures.State { return eures.State{DailyLimit: 50} }
 
 // EURES-Weg vor dem Browser: Bewerbungsadresse aus EURES macht die Stelle
 // ready, ohne Browser und ohne Sicherheitsabfrage.

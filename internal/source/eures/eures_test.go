@@ -222,7 +222,7 @@ func TestDailyLimit(t *testing.T) {
 	if _, err := c2.Contacts(context.Background(), testID); !errors.Is(err, ErrDailyLimit) {
 		t.Fatalf("after restart = %v", err)
 	}
-	if st := c2.Status(context.Background()); st.RequestsToday != 2 || st.DailyLimit != 2 {
+	if st := c2.Snapshot(context.Background()); st.RequestsToday != 2 || st.DailyLimit != 2 {
 		t.Fatalf("status = %+v", st)
 	}
 	clk.advance(24 * time.Hour)
@@ -242,13 +242,13 @@ func TestBackoff(t *testing.T) {
 		if _, err := c.Contacts(context.Background(), testID); !errors.Is(err, ErrBackoff) || len(f.requests) != 1 {
 			t.Fatalf("%d: during backoff: %v, %d requests", code, err, len(f.requests))
 		}
-		st := c.Status(context.Background())
+		st := c.Snapshot(context.Background())
 		if got := st.BackoffUntil.Sub(clk.now()); got != time.Minute {
 			t.Fatalf("%d: first backoff = %v", code, got)
 		}
 		clk.advance(time.Minute)
 		_, _ = c.Contacts(context.Background(), testID)
-		if got := c.Status(context.Background()).BackoffUntil.Sub(clk.now()); got != 2*time.Minute {
+		if got := c.Snapshot(context.Background()).BackoffUntil.Sub(clk.now()); got != 2*time.Minute {
 			t.Fatalf("%d: second backoff = %v", code, got)
 		}
 		// Erfolg setzt die Stufe zurück.
@@ -267,7 +267,7 @@ func TestBackoff(t *testing.T) {
 	f := &fakeEURES{status: 429, retry: "600"}
 	c, clk, _ := newTestClient(t, f)
 	_, _ = c.Contacts(context.Background(), testID)
-	if got := c.Status(context.Background()).BackoffUntil.Sub(clk.now()); got != 10*time.Minute {
+	if got := c.Snapshot(context.Background()).BackoffUntil.Sub(clk.now()); got != 10*time.Minute {
 		t.Fatalf("retry-after = %v", got)
 	}
 	c.backoffStep = 20
@@ -300,7 +300,7 @@ func TestBlockStopsPath(t *testing.T) {
 		if len(tc.f.requests) != 1 {
 			t.Fatalf("%s: requests = %d", tc.name, len(tc.f.requests))
 		}
-		if st := c.Status(context.Background()); !st.Blocked || st.BlockReason != tc.reason {
+		if st := c.Snapshot(context.Background()); !st.Blocked || st.BlockReason != tc.reason {
 			t.Fatalf("%s: status = %+v", tc.name, st)
 		}
 	}
@@ -310,7 +310,7 @@ func TestBlockStopsPath(t *testing.T) {
 	if _, err := c.Contacts(context.Background(), testID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("404 = %v", err)
 	}
-	if c.Status(context.Background()).Blocked {
+	if c.Snapshot(context.Background()).Blocked {
 		t.Fatal("404 blockiert")
 	}
 }
