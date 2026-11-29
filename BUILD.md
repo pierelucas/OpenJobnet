@@ -216,16 +216,16 @@ Gebaut und mit `go test ./...`, `pytest worker` sowie einem Lauf gegen den echte
 - Schritt 3: SMTP-Konten, Claim mit Message-Id vor dem Dialog, Tageslimit, Single-Flight, Fehler und `uncertain`, Recovery.
 - Schritt 4: IMAP-DSN-Parser, Bounce-Status, manuelles Neuversenden mit neuer Dedup-Zeile.
 - Schritt 5: Arbeitsagentur-Suche, Kanalwahl, Dedup, Sprachmodell, Entwurf mit zwei PDFs, Modi search/generate/full_auto.
-- Schritt 6 (teilweise): Portal-Worker mit Camoufox-Sitzung, Login/Captcha-Erkennung, VNC-Start, noVNC-Seite, Websocket-Proxy.
-- Schritt 7: MCP mit Streamable HTTP, Bearer, zwölf Werkzeugen und der verbindlichen Instruktion.
-- Schritt 8: Speicher- und Lastanzeige, Export-ZIP, Logrotation, Browser-Reset-Bestätigung.
+- Schritt 6: Portal-Worker mit Camoufox-Sitzung (open/continue/contacts/close, eine Sitzung, `flock` je Profil), Login/Captcha-Erkennung, VNC-Start, noVNC-Seite, Websocket-Proxy. Enrich liest erst die Portal-API und öffnet ohne Bewerbungsadresse die Detailseite im Worker; `needs_human` setzt Stelle und Lauf auf `needs_human` und startet den Handover (nicht unter `--headless`). „Weiter“ ruft `/portal/continue`, liest bei `cleared` die Kontakte, schließt VNC und setzt den Lauf ohne zweite Suche fort. Ohne veröffentlichte Adresse bleibt die Stelle `needs_contact`.
+- Schritt 7: MCP mit Streamable HTTP, Bearer, dreizehn Werkzeugen (neu `jobs_enrich`, auch als `POST /api/jobs/enrich`) und der verbindlichen Instruktion.
+- Schritt 8: Speicher- und Lastanzeige, Export-ZIP mit `gesendet` aus `sent_at` (Europe/Berlin mit Versatz), Logrotation.
+- Browser-Profile und Proxies: Formulare auf `/browser` mit Anlegen, Bearbeiten, Löschen (Dialog) und Feldfehlern; JSON-CRUD `/api/profiles`, `/api/proxies`, `/api/proxies/{id}/secret`, `POST /api/browser/reset` je Profil. Proxy-Passwort nur in `secrets.json`, nie in Antworten, Seiten oder Logs.
+- Portale laufen über `internal/source`: `Provider` (Suche, Detail, Kontakt-Extraktion) und `Registry`. Arbeitsagentur ist die erste Implementierung.
+
+Abweichung von ARCHITECTURE §6.1: `pc/v5/jobs` antwortet seit 2026 mit 403. Die Suche nutzt `pc/v6/jobs` (Felder `ergebnisliste`, `referenznummer`, `stellenangebotsTitel`, `firma`, `stellenlokationen`), das Detail `pc/v4/jobdetails/{base64(refnr)}`. Der v5-Parser bleibt als Rückfall. §6.1 ist noch nicht angepasst.
 
 Offen und bewusst nicht vorgetäuscht:
 
-- Die Arbeitsagentur-Detailseite wird noch nicht automatisch über den Worker angereichert. Ohne veröffentlichte E-Mail bleibt eine Stelle `needs_contact`. Der Portal-Worker ist vorhanden, aber der Enrich-Aufruf aus dem Runner fehlt.
-- `jobs_enrich` ist deshalb nicht als MCP-Werkzeug registriert.
-- Der Handover wird nicht automatisch aus einem Worker-Status gestartet. VNC, Proxy und Seite sind vorhanden; der Aufruf von `handover.Manager.Start` aus dem Portal-Status fehlt.
-- Camoufox ist in dieser Umgebung nicht installiert. Der Portal-Pfad ist deshalb ungetestet; `pytest` deckt nur den Druck ab.
-- Browser-Profile, Proxy-Verwaltung und KontenBearbeitung sind als UI-Gerüst vorhanden, aber nicht vollständig mit Formularen hinterlegt.
-- Die CSV im Export lässt `gesendet` leer, weil `applications.sent_at` nicht in `store.Application` gespiegelt ist.
-
+- Camoufox ist in dieser Umgebung nicht installiert. Der Portal-Pfad ist mit Fakes und echten HTML-Ausschnitten getestet, aber nicht gegen einen echten Browser.
+- Die Kontaktdaten der Arbeitsagentur liegen hinter einer Sicherheitsabfrage. Ohne Mensch im Handover bleibt eine Stelle ohne Adresse in der API `needs_contact`.
+- Kontenbearbeitung in der UI (Ändern eines bestehenden Kontos) fehlt weiter; Anlegen, Testen und Löschen gehen.
