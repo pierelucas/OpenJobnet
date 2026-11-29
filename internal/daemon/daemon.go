@@ -25,6 +25,7 @@ import (
 	"github.com/pierelucas/SpamThatJob/internal/secret"
 	"github.com/pierelucas/SpamThatJob/internal/source"
 	"github.com/pierelucas/SpamThatJob/internal/source/arbeitsagentur"
+	"github.com/pierelucas/SpamThatJob/internal/source/muehlenkreis"
 	"github.com/pierelucas/SpamThatJob/internal/store"
 	"github.com/pierelucas/SpamThatJob/worker"
 )
@@ -121,7 +122,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 
 	// Portal-Register: jeder Provider wird hier registriert und beim Start
 	// nach `portals` geschrieben (§4.1).
-	sources := source.NewRegistry(arbeitsagentur.New())
+	sources := source.NewRegistry(arbeitsagentur.New(), muehlenkreis.New())
 	if err := syncPortals(ctx, st, sources); err != nil {
 		return err
 	}
