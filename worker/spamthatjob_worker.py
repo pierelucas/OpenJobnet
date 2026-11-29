@@ -58,6 +58,18 @@ def release_profile():
         pass
 
 
+def _markers(payload):
+    """Login-Marker des Providers; nur Selektoren und URL-Präfixe, kein Inhalt."""
+    def strs(v, limit=20):
+        return [x for x in (v or []) if isinstance(x, str) and 0 < len(x) <= 300][:limit]
+    lis = payload.get("logged_in_selector")
+    return {
+        "login_selectors": strs(payload.get("login_selectors")),
+        "logged_in_selector": lis if isinstance(lis, str) and len(lis) <= 300 else None,
+        "login_url_prefixes": [p for p in strs(payload.get("login_url_prefixes")) if p.startswith("https://")],
+    }
+
+
 def close_session():
     try:
         status = SESSION.close()
@@ -114,6 +126,7 @@ class Handler(BaseHTTPRequestHandler):
                 humanize=payload.get("humanize", True),
                 proxy=payload.get("proxy"),
                 consent_selector=payload.get("consent_selector"),
+                markers=_markers(payload),
             )
         except Exception as exc:  # noqa: BLE001
             close_session()

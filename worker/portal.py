@@ -33,17 +33,40 @@ def _visible(page, sel):
     return loc.count() > 0 and loc.first.is_visible()
 
 
-def detect(page, display=None):
-    """Statuszeile für die aktuelle Seite. Wirft nie."""
+def _login_url(page, prefixes):
+    """True, wenn die aktuelle Adresse (ohne Query) mit einem Login-Präfix beginnt."""
+    if not prefixes:
+        return False
+    url = getattr(page, "url", "")
+    if not isinstance(url, str):
+        return False
+    url = url.split("#", 1)[0].split("?", 1)[0].lower()
+    return any(p and url.startswith(p.lower()) for p in prefixes)
+
+
+def detect(page, display=None, markers=None):
+    """Statuszeile für die aktuelle Seite. Wirft nie.
+
+    markers kommen vom Provider (LoginSpec): login_selectors,
+    logged_in_selector, login_url_prefixes. Mit logged_in_selector gilt eine
+    Seite nur als angemeldet, wenn dieser Marker sichtbar ist.
+    """
     if page is None:
         return {"state": "idle", "reason": None, "display": display}
+    markers = markers or {}
+    login = LOGIN_SELECTORS + list(markers.get("login_selectors") or [])
     try:
-        for sel in LOGIN_SELECTORS:
+        if _login_url(page, markers.get("login_url_prefixes")):
+            return {"state": "needs_human", "reason": "login", "display": display}
+        for sel in login:
             if _visible(page, sel):
                 return {"state": "needs_human", "reason": "login", "display": display}
         for sel in CAPTCHA_SELECTORS:
             if _visible(page, sel):
                 return {"state": "needs_human", "reason": "captcha", "display": display}
+        marker = markers.get("logged_in_selector")
+        if marker and not _visible(page, marker):
+            return {"state": "needs_human", "reason": "login", "display": display}
     except Exception:  # noqa: BLE001
         return {"state": "needs_human", "reason": "unknown", "display": display}
     return {"state": "working", "reason": None, "display": display}
@@ -190,9 +213,9 @@ class PortalSession:
             raise out
         return out
 
-    def open(self, profile_dir, url, locale, timezone, humanize, proxy=None, consent_selector=None):
+    def open(self, profile_dir, url, locale, timezone, humanize, proxy=None, consent_selector=None, markers=None):
         return self._call("open", profile_dir=profile_dir, url=url, locale=locale, timezone=timezone,
-                          humanize=humanize, proxy=proxy, consent_selector=consent_selector)
+                          humanize=humanize, proxy=proxy, consent_selector=consent_selector, markers=markers)
 
     def status(self):
         return dict(self._status)
@@ -214,6 +237,7 @@ class PortalSession:
         display = None
         closer = None
         page = None
+        markers = None
         while True:
             cmd, args, result = self._q.get()
             try:
@@ -236,10 +260,11 @@ class PortalSession:
                         page.wait_for_load_state("networkidle", timeout=15000)
                     except Exception:  # noqa: BLE001
                         pass
-                    self._status = detect(page, display)
+                    markers = args.get("markers")
+                    self._status = detect(page, display, markers)
                     result.put(dict(self._status))
                 elif cmd == "continue":
-                    self._status = detect(page, display) if page is not None else {
+                    self._status = detect(page, display, markers) if page is not None else {
                         "state": "closed", "reason": None, "display": None}
                     result.put(dict(self._status))
                 elif cmd == "contacts":
@@ -255,7 +280,7 @@ class PortalSession:
                 elif cmd == "close":
                     if closer is not None:
                         closer()
-                    context = closer = page = display = None
+                    context = closer = page = display = markers = None
                     self._status = {"state": "closed", "reason": None, "display": None}
                     result.put(dict(self._status))
                     return

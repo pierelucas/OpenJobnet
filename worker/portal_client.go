@@ -25,6 +25,11 @@ type PortalOpenRequest struct {
 	Proxy      *ProxyConfig `json:"proxy,omitempty"`
 	// ConsentSelector ist der Knopf, der den Cookie-Hinweis ablehnt.
 	ConsentSelector string `json:"consent_selector,omitempty"`
+	// Login-Marker des Providers (source.LoginSpec). Leer: nur die
+	// allgemeine Erkennung (Passwortfeld, Captcha).
+	LoginSelectors   []string `json:"login_selectors,omitempty"`
+	LoggedInSelector string   `json:"logged_in_selector,omitempty"`
+	LoginURLPrefixes []string `json:"login_url_prefixes,omitempty"`
 }
 
 // PageCandidate ist eine Adresse, die der Worker im Kontaktblock fand.

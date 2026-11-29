@@ -142,3 +142,45 @@ def test_no_page_pdf_and_no_screenshot():
     src = open(os.path.join(HERE, "portal.py"), encoding="utf-8").read()
     assert "page.pdf" not in src
     assert "screenshot(" not in src
+
+
+def test_provider_login_markers():
+    markers = {"login_selectors": ["#loginForm"], "logged_in_selector": "#account-menu",
+               "login_url_prefixes": ["https://portal.example/login"]}
+    page = FakePage('<div id="account-menu">Konto</div>')
+    page.url = "https://portal.example/jobs?x=1"
+    assert detect(page, ":1", markers)["state"] == "working"
+    # Redirect auf die Login-Adresse
+    page.url = "https://portal.example/login?next=%2Fjobs"
+    assert detect(page, ":1", markers) == {"state": "needs_human", "reason": "login", "display": ":1"}
+    # DOM-Marker des Providers
+    page.url = "https://portal.example/jobs"
+    page.html = '<div id="loginForm"></div><div id="account-menu"></div>'
+    assert detect(page, ":1", markers)["reason"] == "login"
+    # Angemeldet-Marker fehlt
+    page.html = "<p>Willkommen</p>"
+    assert detect(page, ":1", markers)["reason"] == "login"
+    # Ohne Marker bleibt die alte Erkennung
+    assert detect(page, ":1")["state"] == "working"
+
+
+def test_login_handover_continue_uses_markers():
+    page = FakePage('<form id="loginForm"><input type="password"></form>')
+    page.url = "https://portal.example/login"
+    s = make_session(page, [])
+    markers = {"logged_in_selector": "#account-menu", "login_url_prefixes": ["https://portal.example/login"]}
+    st = s.open("/tmp/p", "https://portal.example/login", "de-DE", "Europe/Berlin", True, markers=markers)
+    assert st["reason"] == "login"
+    # Mensch meldet sich im VNC an: Seite wechselt.
+    page.url = "https://portal.example/start"
+    page.html = '<div id="account-menu">Konto</div>'
+    assert s.continue_()["state"] == "working"
+    s.close()
+
+
+def test_worker_markers_are_sanitised():
+    import spamthatjob_worker as w
+    m = w._markers({"login_selectors": ["#a", 3, "x" * 400], "logged_in_selector": "#ok",
+                    "login_url_prefixes": ["https://p.example/login", "http://insecure/"]})
+    assert m == {"login_selectors": ["#a"], "logged_in_selector": "#ok",
+                 "login_url_prefixes": ["https://p.example/login"]}
