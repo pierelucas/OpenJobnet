@@ -163,11 +163,11 @@ Keine freie Liste. Zeilen entstehen aus dem Code-Register beim Start, per Upsert
 
 | Spalte | Typ | Constraint |
 |---|---|---|
-| `id` | TEXT | PK. Erstes Portal: `arbeitsagentur` |
+| `id` | TEXT | PK. Portale: `arbeitsagentur`, `muehlenkreis` |
 | `name` | TEXT | NOT NULL |
 | `can_search` | INTEGER | 0/1 |
 | `can_email` | INTEGER | 0/1 |
-| `needs_login` | INTEGER | 0/1 |
+| `needs_login` | INTEGER | 0/1: Provider implementiert `LoginProvider` (§6.3). Ein Captcha ist kein Login. |
 | `enabled` | INTEGER | 0/1, Nutzer schaltet ab |
 
 ### 4.2 `search_profiles`
@@ -392,7 +392,23 @@ Passwort nur in `secrets.json` unter `proxies.{id}`. Ein Proxy gehört zu Profil
 
 ### 4.13 `events`
 
-Append-only. Jeder Statuswechsel eine Zeile: `id`, `at`, `entity` (`job`, `application`, `run`), `entity_id`, `from_status`, `to_status`, `reason`, `actor` (`user`, `agent`, `daemon`), `agent_session_id`. Kein Update, kein Delete außer beim Löschen der zugehörigen Bewerbung. Dedup-Zeilen bleiben auch dann.
+Append-only. Jeder Statuswechsel eine Zeile: `id`, `at`, `entity` (`job`, `application`, `run`, `portal_session`), `entity_id`, `from_status`, `to_status`, `reason`, `actor` (`user`, `agent`, `daemon`), `agent_session_id`. Kein Update, kein Delete außer beim Löschen der zugehörigen Bewerbung. Dedup-Zeilen bleiben auch dann.
+
+### 4.14 `portal_sessions`
+
+Anmeldezustand je Portal und Browser-Profil. Keine Zugangsdaten: die Sitzung selbst sind Cookies und Storage im Profilverzeichnis `{data}/profiles/{id}` (persistenter Browser-Kontext).
+
+| Spalte | Typ | Constraint |
+|---|---|---|
+| `id` | INTEGER | PK |
+| `portal_id` | TEXT | FK `portals` |
+| `browser_profile_id` | INTEGER | FK `browser_profiles`, ON DELETE CASCADE |
+| `state` | TEXT | `unknown`, `logged_in`, `expired` |
+| `reason` | TEXT | Klasse: `http`, `dom`, `search`, `handover`, `check`, `check_login`, `profile_reset`, … nie Seiteninhalt |
+| `checked_at` | TEXT | letzte Prüfung |
+| `changed_at` | TEXT | letzter Zustandswechsel |
+
+UNIQUE (`portal_id`, `browser_profile_id`). Ohne Zeile gilt `unknown`. Ein Wechsel schreibt ein Ereignis `portal_session`; eine Prüfung ohne Wechsel nur `checked_at`. Bestehende Datenbanken bekommen die Tabelle beim Öffnen (`CREATE TABLE IF NOT EXISTS`). Browserdaten löschen (§9.4) setzt die Sitzungen des Profils auf `unknown`.
 
 ## 5. Zustände
 
@@ -401,6 +417,7 @@ Append-only. Jeder Statuswechsel eine Zeile: `id`, `at`, `entity` (`job`, `appli
 ```
 found → enriched → ready
 found → needs_human → enriched
+found|needs_contact → needs_login → found   # Anmeldung abgelaufen, nach Login weiter
 enriched → needs_contact
 ready → blocked          # Dedup-Treffer
 * → skipped              # Nutzer
@@ -429,7 +446,8 @@ drafted → cancelled
 ```
 running ↔ paused
 running → needs_human → running
-running|paused|needs_human → stopped
+running → needs_login → running              # Anmeldung abgelaufen; Login-Handover setzt fort
+running|paused|needs_human|needs_login → stopped
 ```
 
 Neustart des Daemons: jeder Lauf, der nicht `stopped` ist, wird `paused`. Nichts läuft von selbst weiter. `sending` wird `uncertain` und zählt gegen das Tageslimit. Kein erneuter SMTP-Versuch.
@@ -443,7 +461,7 @@ Neustart des Daemons: jeder Lauf, der nicht `stopped` ist, wird `paused`. Nichts
 | Stoppen | Lauf `stopped`. `queued` desselben Laufs wird `drafted`. Nichts wird weiter angefasst. |
 | Abbrechen | Eine Stelle oder eine Bewerbung. Lauf läuft weiter. `queued` wird `cancelled`. Nach Claim ist Abbruch `uncertain`, kein zweiter Versuch. |
 
-Full Auto, das auf `needs_human` trifft, setzt den Lauf auf `needs_human` und sendet nicht an dieser Stelle vorbei.
+Full Auto, das auf `needs_human` trifft, setzt den Lauf auf `needs_human` und sendet nicht an dieser Stelle vorbei. Eine abgelaufene Anmeldung ist kein Fehler: Stelle und Lauf gehen auf `needs_login`, die Sitzung auf `expired`. Nach erfolgreichem Login gehen die Stellen des Portals auf `found`, wartende Läufe desselben Portals und Profils auf `running`; eine fertige Suche wird nicht wiederholt.
 
 ## 6. Quellen
 
@@ -469,7 +487,27 @@ Anreicherung, Stufe 1: `GET https://rest.arbeitsagentur.de/jobboerse/jobsuche-se
 
 Anreicherung, Stufe 2: Liefert Stufe 1 keine Bewerbungsadresse und hat der Lauf ein Browser-Profil, öffnet der Worker `https://www.arbeitsagentur.de/jobsuche/jobdetail/{refnr}`, lehnt den Cookie-Hinweis ab (`button[data-testid="bahf-cookie-disclaimer-btn-ablehnen"]`) und liest den Block `#jobdetails-kontaktdaten-block` unter „Informationen zur Bewerbung“ (Quelle `page`). Die Arbeitsagentur zeigt die Kontaktdaten erst nach einer Sicherheitsabfrage (`#captchaForm`); das ist `needs_human` mit Grund `captcha` und startet den Handover. Eine Adresse zählt nur, wenn sie als Bewerbungskontakt steht. Sonst `needs_contact` oder, mit `external_url`, `portal`.
 
-Login-Wand und Captcha sind `ErrNeedsHuman`, kein OCR.
+Captcha ist `ErrNeedsHuman`, kein OCR. Die Arbeitsagentur braucht keinen Login (`needs_login=0`); sie implementiert `LoginProvider` nicht.
+
+### 6.2 Arbeit im Mühlenkreis
+
+ID `muehlenkreis`, JobZENTRALE des Jobcenters Minden-Lübbecke (Technik Jobnet.AG). Kein Login. Analyse und Rechtsbefunde: Review-Ordner `runde3/PORTAL-ANALYSE.md`; Juelz entscheidet über den Betrieb.
+
+Suche: `GET https://www.arbeit-im-muehlenkreis.de/api/v1/jobnews/form_job_list` mit `sid=mi`, `jobnews_type=1`, `location_id` (aus `wo` über `api/v1/jobnews/location_query`, sonst `location_id` im Profil, sonst Kreis `1206NW31`), `radius`, `fulltext=1` und `q` (aus `was`), `mode=AND`, `qmode=2`, `page`, `per_page` (Voreinstellung 25, höchstens 50; höchstens 5 Seiten). Antwort `jobs` als Zeilen `[datum, id, titel, ort, firma, …]`, Gesamtzahl `amt`. Mindestabstand 2 s je Anfrage.
+
+Anreicherung: `GET /jobnet/ang/showangex.php?sid=mi&idang={id}` ist ein Rahmen; das iframe `sh_top` bestimmt die Art.
+- `page=top` (eigenes Inserat): HTML mit festen IDs. Adressen aus `#contact-email` im Arbeitgeber-Block zählen als Bewerbungsadresse nur, wenn `#job-content-text3` (Bewerbungsverfahren) eine Bewerbung per E-Mail nennt; sonst Kontakt ohne Bewerbungsflag. Der Block „Das Stellenangebot betreut“ und die Fußzeile (Jobcenter) werden verworfen. Adressen im Anzeigentext nach den gemeinsamen Regeln.
+- `jobshortview` (Fremdquelle, z. B. Indeed): nur der Original-Link → `external_url`, Kanal `portal`.
+- `europa.eu/eures` (Stelle der BA über EURES): nur die BA-Referenznummer in `detail_json`. Keine Kontakte über den EURES-Proxy, weil die BA dieselben Kontaktdaten hinter einer Sicherheitsabfrage hält; Stelle bleibt `needs_contact`.
+Kein Browserweg (`DetailPage` leer).
+
+### 6.3 Login-Portale
+
+Optional: `LoginProvider { Login() LoginSpec }` mit `URL` (Login-Seite), `CheckURL`, `LoginURLPrefixes`, `LoginSelectors`, `LoggedInSelector`, `ConsentRejectSelector`. Die Registry lehnt `NeedsLogin` ohne `LoginSpec` ab.
+
+- Erkennung: HTTP-Provider geben `ErrLoginRequired` bei 401/403 oder Redirect auf ein Login-Präfix (`source.LoginExpiredHTTP`). Der Worker meldet `needs_human` mit Grund `login`, wenn ein Login-Präfix, ein Login-Marker oder ein Passwortfeld greift oder der Angemeldet-Marker fehlt; bei einem Login-Provider ist das `needs_login`, kein Captcha-Handover.
+- Login: nur aus der UI-Sitzung (`POST /portals/{id}/login`, `uiOnly`). Der Worker öffnet `URL` im Browser-Profil, der Daemon startet VNC (`/handover/0`, Grund `login`). Der Mensch meldet sich selbst an; der Worker füllt und klickt nichts. „Anmeldung fertig“ ruft `continue`: angemeldet → Sitzung `logged_in`, Browser zu, Fortsetzen (§5.4). Sonst bleibt der Handover offen. „Prüfen“ öffnet `CheckURL` ohne Handover.
+- Gespeichert wird nur der Zustand (§4.14). Zugangsdaten, Cookies und Seiteninhalt gehen nie in Datenbank, Log, API oder MCP.
 
 ## 7. Mail
 
@@ -710,6 +748,10 @@ JSON, UTF-8. Fehlerkörper: `{"error":"code","message":"..."}`. Authentifizierun
 |---|---|---|
 | `GET` | `/api/health` | `ok`, Version, ob Worker lebt |
 | `GET` | `/api/portals` | Register |
+| `GET` | `/api/portals/sessions` | Anmeldezustand je Portal und Profil, wartende Stellen und Läufe |
+| `POST` | `/api/portals/{id}/login` | nur UI-Sitzung: Login-Handover starten (`browser_profile_id`) |
+| `POST` | `/api/portals/{id}/sessions/{profile}/check` | nur UI-Sitzung: Anmeldung prüfen |
+| `GET`, `POST` | `/api/search-profiles` | Suchprofile; `query` wird vom Provider geprüft |
 | `GET` | `/api/jobs` | Filter `status`, `q`, `portal_id` |
 | `GET` | `/api/jobs/{id}` | Stelle, Kontakte, letzte Bewerbung |
 | `POST` | `/api/runs` | Start. Körper: `portal_id`, `search_profile_id`, `mode`, optional `smtp_account_id`, `browser_profile_id` |
@@ -768,7 +810,7 @@ Linux: `/proc/stat`, `/proc/meminfo`, `statfs` der Datenwurzel, `/proc/{pid}/sta
 Werkzeuge sind dünne Hüllen über denselben Funktionen wie die HTTP-Handler. Geschäftslogik im MCP-Adapter ist ein Fehler. Initialize-Anweisung, wörtlich:
 
 ```
-Du bedienst SpamThatJob. Bewirb nur Stellen mit veröffentlichter Bewerbungsadresse oder über den Portal-Handover. Rate keine Adressen. Hebe kein Tageslimit an. Lies keine Zugangsdaten. Löse kein Captcha. Wenn der Status needs_human ist, nenne dem Nutzer den Pfad /handover/{id} und warte. Full Auto kannst du nicht starten.
+Du bedienst SpamThatJob. Bewirb nur Stellen mit veröffentlichter Bewerbungsadresse oder über den Portal-Handover. Rate keine Adressen. Hebe kein Tageslimit an. Lies keine Zugangsdaten. Löse kein Captcha. Wenn der Status needs_human ist, nenne dem Nutzer den Pfad /handover/{id} und warte. Wenn der Status needs_login ist oder queue_status login_required meldet, bitte den Nutzer, sich unter /portals selbst anzumelden, und warte; melde dich nie selbst an und frage nie nach Zugangsdaten. Full Auto kannst du nicht starten.
 ```
 
 | Werkzeug | Wirkung |
