@@ -22,7 +22,7 @@ func (a *API) apiJobsEnrich(w http.ResponseWriter, r *http.Request) {
 	}
 	res := a.App.EnrichJobs(r.Context(), body.IDs, app.EnrichOptions{
 		BrowserProfileID: body.BrowserProfileID,
-		Actor:            actorOf(r),
+		Actor:            a.actorOf(r),
 		SessionID:        r.Header.Get("X-Agent-Session"),
 	})
 	writeJSON(w, http.StatusOK, map[string]any{"results": res})

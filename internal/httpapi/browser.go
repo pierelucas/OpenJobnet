@@ -79,8 +79,8 @@ func writeAppError(w http.ResponseWriter, err error) {
 }
 
 // denyAgentSecret: Geheimnisse setzt nur die UI (§13, wie bei Konten).
-func denyAgentSecret(w http.ResponseWriter, r *http.Request) bool {
-	if isAgent(r) {
+func (a *API) denyAgentSecret(w http.ResponseWriter, r *http.Request) bool {
+	if a.isAgent(r) {
 		writeError(w, http.StatusForbidden, "agent_cannot_set_secret", "Zugangsdaten nur über die UI")
 		return true
 	}
@@ -114,7 +114,7 @@ func (a *API) apiProxyCreate(w http.ResponseWriter, r *http.Request) {
 	if !a.decode(w, r, &b) {
 		return
 	}
-	if b.Password != nil && *b.Password != "" && denyAgentSecret(w, r) {
+	if b.Password != nil && *b.Password != "" && a.denyAgentSecret(w, r) {
 		return
 	}
 	pw := ""
@@ -135,7 +135,7 @@ func (a *API) apiProxyUpdate(w http.ResponseWriter, r *http.Request) {
 	if !a.decode(w, r, &b) {
 		return
 	}
-	if ((b.Password != nil && *b.Password != "") || b.ClearPassword) && denyAgentSecret(w, r) {
+	if ((b.Password != nil && *b.Password != "") || b.ClearPassword) && a.denyAgentSecret(w, r) {
 		return
 	}
 	pw := ""
@@ -152,7 +152,7 @@ func (a *API) apiProxyUpdate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) apiProxySecret(w http.ResponseWriter, r *http.Request) {
-	if denyAgentSecret(w, r) {
+	if a.denyAgentSecret(w, r) {
 		return
 	}
 	var b struct {
@@ -245,7 +245,7 @@ func (a *API) apiProfileDelete(w http.ResponseWriter, r *http.Request) {
 // apiBrowserReset ist `{"profile_id":n,"confirm":"PROFIL LOESCHEN"}`. Nur UI:
 // das Löschen beendet Portal-Logins, das entscheidet der Mensch.
 func (a *API) apiBrowserReset(w http.ResponseWriter, r *http.Request) {
-	if isAgent(r) {
+	if a.isAgent(r) {
 		writeError(w, http.StatusForbidden, "agent_cannot_reset", "Browserdaten löscht nur die UI")
 		return
 	}

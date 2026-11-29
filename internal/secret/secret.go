@@ -132,6 +132,28 @@ func EnsureToken(path string) (string, error) {
 	return token, nil
 }
 
+// EnsureUIToken liest oder erzeugt den UI-Token. Er darf nie dem Bearer
+// gleichen; created meldet eine Neuanlage (Migration alter Installationen).
+func EnsureUIToken(path, bearer string) (token string, created bool, err error) {
+	_, statErr := os.Stat(path)
+	created = os.IsNotExist(statErr)
+	token, err = EnsureToken(path)
+	if err != nil {
+		return "", false, err
+	}
+	if Equal(token, bearer) {
+		token, err = RotateToken(path)
+		if err != nil {
+			return "", false, err
+		}
+		created = true
+	}
+	if err := checkMode(path); err != nil {
+		return "", false, err
+	}
+	return token, created, nil
+}
+
 // RotateToken ersetzt den Bearer und gibt den neuen Wert zurück.
 func RotateToken(path string) (string, error) {
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {

@@ -35,7 +35,7 @@ func (a *API) apiHandoverActive(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) apiHandoverContinue(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.PathValue("job_id"), 10, 64)
-	res, err := a.continueHandover(r.Context(), id, actorOf(r))
+	res, err := a.continueHandover(r.Context(), id, a.actorOf(r))
 	if errors.Is(err, app.ErrNoHandover) {
 		writeError(w, http.StatusNotFound, "no_handover", "kein Handover für diese Stelle")
 		return

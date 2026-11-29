@@ -3,7 +3,6 @@ package httpapi
 import (
 	"net/http"
 	"strconv"
-	"strings"
 
 	"github.com/pierelucas/SpamThatJob/internal/store"
 )
@@ -19,7 +18,7 @@ func (a *API) apiApplications(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) apiResend(w http.ResponseWriter, r *http.Request) {
 	// Neuversenden ist eine bewusste Nutzeraktion. MCP darf sie nicht auslösen.
-	if strings.TrimSpace(r.Header.Get("Authorization")) != "" {
+	if a.isAgent(r) {
 		writeError(w, http.StatusForbidden, "manual_only", "Neuversenden ist nur über die UI erlaubt")
 		return
 	}

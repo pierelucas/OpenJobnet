@@ -14,7 +14,7 @@ import (
 func cookieClient(t *testing.T, srvURL string) *http.Client {
 	t.Helper()
 	c := noRedirect()
-	form := url.Values{"token": {"t0ken"}}
+	form := url.Values{"token": {testUIToken}}
 	resp, err := c.PostForm(srvURL+"/login", form)
 	if err != nil {
 		t.Fatal(err)

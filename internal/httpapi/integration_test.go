@@ -32,6 +32,9 @@ func (fakePrinter) Render(ctx context.Context, htmlPath, pdfPath, fontsDir strin
 	return os.WriteFile(pdfPath, []byte("%PDF-1.7\nfake\n"), 0o600)
 }
 
+// testUIToken ist der UI-Login der Tests, getrennt vom Bearer "t0ken".
+const testUIToken = "ui-0123456789abcdef0123456789abcdef"
+
 func noRedirect() *http.Client {
 	return &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
@@ -64,7 +67,8 @@ func newTestAPI(t *testing.T) (*API, *httptest.Server) {
 			Printer:  fakePrinter{},
 		},
 	}
-	api := &API{App: a, Token: "t0ken", Version: "test"}
+	a.UITokenPath = filepath.Join(dir, "ui.token")
+	api := &API{App: a, Token: "t0ken", UIToken: testUIToken, Version: "test"}
 	srv := httptest.NewServer(api.Router())
 	t.Cleanup(srv.Close)
 	return api, srv
@@ -85,7 +89,7 @@ func TestLoginAndUI(t *testing.T) {
 		t.Fatalf("redirect = %q", loc)
 	}
 
-	form := url.Values{"token": {"t0ken"}}
+	form := url.Values{"token": {testUIToken}}
 	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/login", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	resp, err = (&http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
@@ -98,7 +102,7 @@ func TestLoginAndUI(t *testing.T) {
 	}
 	var session *http.Cookie
 	for _, c := range resp.Cookies() {
-		if c.Name == sessionCookie {
+		if c.Name == uiCookie {
 			session = c
 		}
 	}

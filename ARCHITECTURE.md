@@ -119,11 +119,13 @@ Worker-Abhängigkeiten, gepinnt in `worker/requirements.txt`: `camoufox`, `playw
 
 ## 3. Authentifizierung
 
-Ein Geheimnis, zwei Präsentationen.
+Zwei getrennte Geheimnisse. Der Bearer öffnet die UI nicht, der UI-Token ist kein Bearer.
 
-- UI: Cookie `stj_session`, HttpOnly, SameSite=Lax, Secure nur wenn das Bind nicht loopback ist. Gesetzt nach Vorlage des Bearer.
-- API und MCP: `Authorization: Bearer {token}`.
-- Token entsteht beim ersten Start, 32 Byte, hex, Datei `mcp.token`, Modus 0600. Drehen in der UI schreibt eine neue Datei und entwertet alte Cookies.
+- API und MCP: `Authorization: Bearer {token}`. Token entsteht beim ersten Start, 32 Byte, hex, Datei `mcp.token`, Modus 0600.
+- UI: `POST /login` mit dem UI-Token aus `ui.token` (32 Byte, hex, 0600, nie gleich dem Bearer). Der Daemon legt eine zufällige Sitzungs-ID im Speicher an (12 h, höchstens 64 Sitzungen) und setzt sie als Cookie `stj_ui`, HttpOnly, SameSite=Strict, Secure unter TLS. Das Cookie trägt nie einen Token. Logout und Neustart beenden Sitzungen.
+- Eine Anfrage gilt nur dann als `user`, wenn sie eine gültige Sitzung und keinen `Authorization`-Header trägt. Alles andere ist `agent`. Routen „nur UI“ (Versandfreigabe, Konten, Zugangsdaten, LLM-Schlüssel, Proxy-Passwort, Browser-Reset, Token drehen, Neuversenden) antworten `agent` mit 403.
+- Drehen: „MCP-Token drehen“ ersetzt `mcp.token`, UI-Sitzungen bleiben. „UI-Token drehen“ ersetzt `ui.token` und beendet alle Sitzungen. Beide verlangen eine getippte Bestätigung.
+- Migration: Fehlt `ui.token`, legt der Daemon ihn beim Start an und loggt nur den Pfad. Alte Cookies `stj_session` werden ignoriert; die Login-Seite nennt den Pfad und erklärt, wenn jemand den MCP-Token eingibt.
 
 OpenCode spricht MCP nicht mit Cookie. Ausschnitt, den die UI kopierbar anzeigt. Das Token steht nicht in der OpenCode-Konfiguration, nur in der Umgebung `SPAMTHATJOB_MCP_TOKEN`.
 
@@ -715,7 +717,7 @@ JSON, UTF-8. Fehlerkörper: `{"error":"code","message":"..."}`. Authentifizierun
 | `POST` | `/api/jobs/enqueue` | `{"ids":[], "smtp_account_id":n}` |
 | `GET` | `/api/applications` | Filter `status` |
 | `GET` | `/api/applications/{id}` | |
-| `POST` | `/api/applications/{id}/resend` | nur UI-Cookie, nicht MCP |
+| `POST` | `/api/applications/{id}/resend` | nur UI-Sitzung, nicht MCP |
 | `DELETE` | `/api/applications/{id}` | Query `release_dedup` existiert nicht. Dedup bleibt. |
 | `POST` | `/api/applications/export` | `{"ids":[]}` → `{"path":..., "url":"/exports/{name}"}` |
 | `GET` | `/api/handover` | aktiver Handover oder `null` |

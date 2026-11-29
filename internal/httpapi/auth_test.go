@@ -8,7 +8,7 @@ import (
 )
 
 func testAPI() *API {
-	return &API{Token: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", Version: "test"}
+	return &API{Token: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", UIToken: "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210", Version: "test"}
 }
 
 func TestHealthRequiresAuth(t *testing.T) {
@@ -22,7 +22,10 @@ func TestHealthRequiresAuth(t *testing.T) {
 	}{
 		{name: "none", want: 401},
 		{name: "bearer", header: http.Header{"Authorization": {"Bearer " + testAPI().Token}}, want: 200},
-		{name: "cookie", cookie: &http.Cookie{Name: sessionCookie, Value: testAPI().Token}, want: 200},
+		// Der Bearer im Cookie ist keine Sitzung, weder unter altem noch neuem Namen.
+		{name: "bearer as old cookie", cookie: &http.Cookie{Name: "stj_session", Value: testAPI().Token}, want: 401},
+		{name: "bearer as ui cookie", cookie: &http.Cookie{Name: uiCookie, Value: testAPI().Token}, want: 401},
+		{name: "ui token as bearer", header: http.Header{"Authorization": {"Bearer " + testAPI().UIToken}}, want: 401},
 		{name: "wrong", header: http.Header{"Authorization": {"Bearer nope"}}, want: 401},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

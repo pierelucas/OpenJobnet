@@ -14,8 +14,6 @@ import (
 	"github.com/pierelucas/SpamThatJob/internal/secret"
 )
 
-const sessionCookie = "stj_session"
-
 type API struct {
 	App      *app.App
 	Queue    *queue.Sender
@@ -23,11 +21,13 @@ type API struct {
 	MCP      http.Handler
 	Metrics  *metrics.Sampler
 	Handover *handover.Manager
-	Token    string
+	Token    string // MCP-/API-Bearer
+	UIToken  string // Login der Control-UI, getrennt vom Bearer
 	Version  string
 	Headless bool
 
-	mu sync.RWMutex
+	mu       sync.RWMutex
+	sessions *sessionStore
 }
 
 func (a *API) token() string {
@@ -40,6 +40,19 @@ func (a *API) setToken(t string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.Token = t
+}
+
+func (a *API) uiToken() string {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.UIToken
+}
+
+func (a *API) setUIToken(t string) {
+	a.mu.Lock()
+	a.UIToken = t
+	a.mu.Unlock()
+	a.sessionStore().clear()
 }
 
 func (a *API) Router() http.Handler {
@@ -55,9 +68,9 @@ func (a *API) Router() http.Handler {
 	mux.HandleFunc("POST /logout", a.logout)
 
 	if !a.Headless {
-		mux.Handle("/", a.requireSession(sameOrigin(a.uiMux())))
+		mux.Handle("/", a.requireSession(a.sameOrigin(a.uiMux())))
 	}
-	mux.Handle("/api/", a.authenticate(sameOrigin(a.apiMux())))
+	mux.Handle("/api/", a.authenticate(a.sameOrigin(a.apiMux())))
 	if a.MCP != nil {
 		mux.Handle("/mcp", a.authenticate(a.MCP))
 	} else {
@@ -78,8 +91,14 @@ func (a *API) authenticate(next http.Handler) http.Handler {
 
 func (a *API) requireSession(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if c, err := r.Cookie(sessionCookie); err == nil && secret.Equal(c.Value, a.token()) {
+		if a.uiSession(r) {
 			next.ServeHTTP(w, r)
+			return
+		}
+		// Websocket (Handover) und andere Nicht-Navigationen bekommen 401
+		// statt eines Login-Redirects (BUILD §6).
+		if strings.EqualFold(r.Header.Get("Upgrade"), "websocket") || r.Header.Get("Authorization") != "" {
+			writeError(w, http.StatusUnauthorized, "unauthorized", "UI-Sitzung fehlt")
 			return
 		}
 		target := r.URL.RequestURI()
@@ -88,9 +107,13 @@ func (a *API) requireSession(next http.Handler) http.Handler {
 }
 
 func (a *API) authenticated(r *http.Request) bool {
-	if c, err := r.Cookie(sessionCookie); err == nil && secret.Equal(c.Value, a.token()) {
+	if a.uiSession(r) {
 		return true
 	}
+	return a.validBearer(r)
+}
+
+func (a *API) validBearer(r *http.Request) bool {
 	h := r.Header.Get("Authorization")
 	const prefix = "Bearer "
 	if len(h) <= len(prefix) || h[:len(prefix)] != prefix {
@@ -104,30 +127,31 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad form", http.StatusBadRequest)
 		return
 	}
-	if !secret.Equal(r.FormValue("token"), a.token()) {
-		a.renderLogin(w, http.StatusUnauthorized, "Token ist falsch.")
+	given := strings.TrimSpace(r.FormValue("token"))
+	ui := a.uiToken()
+	if ui == "" || !secret.Equal(given, ui) {
+		msg := "Token ist falsch."
+		if given != "" && secret.Equal(given, a.token()) {
+			// Häufig nach dem Update: früher galt der MCP-Token auch für die UI.
+			msg = "Das ist der MCP-Token. Die UI nutzt jetzt einen eigenen Token, siehe unten."
+		}
+		a.renderLogin(w, http.StatusUnauthorized, msg)
 		return
 	}
-	http.SetCookie(w, &http.Cookie{
-		Name:     sessionCookie,
-		Value:    a.token(),
-		Path:     "/",
-		HttpOnly: true,
-		Secure:   r.TLS != nil,
-		SameSite: http.SameSiteLaxMode,
-	})
+	id, err := a.sessionStore().create()
+	if err != nil {
+		http.Error(w, "session", http.StatusInternalServerError)
+		return
+	}
+	setSessionCookie(w, r, id, int(sessionTTL.Seconds()))
 	http.Redirect(w, r, localTarget(r.FormValue("next")), http.StatusSeeOther)
 }
 
 func (a *API) logout(w http.ResponseWriter, r *http.Request) {
-	http.SetCookie(w, &http.Cookie{
-		Name:     sessionCookie,
-		Value:    "",
-		Path:     "/",
-		MaxAge:   -1,
-		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
-	})
+	if c, err := r.Cookie(uiCookie); err == nil {
+		a.sessionStore().remove(c.Value)
+	}
+	setSessionCookie(w, r, "", -1)
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }
 
@@ -141,18 +165,18 @@ func (a *API) renderLogin(w http.ResponseWriter, status int, message string) {
 	_ = uiRenderLogin(w, uiPage{
 		Title: "Anmelden",
 		Flash: message,
-		Data:  a.App.TokenPath,
+		Data:  a.App.UITokenPath,
 	})
 }
 
-// isAgent sagt, ob die Anfrage mit dem Bearer kommt. Der Bearer ist der Weg
-// von MCP-Clients und Agenten; die Control-UI spricht nur mit dem Cookie.
-func isAgent(r *http.Request) bool {
-	return strings.TrimSpace(r.Header.Get("Authorization")) != ""
+// isAgent: alles außer einer gültigen UI-Sitzung ohne Authorization-Header.
+// Der Bearer allein ist nie „user“, auch nicht als Cookie.
+func (a *API) isAgent(r *http.Request) bool {
+	return strings.TrimSpace(r.Header.Get("Authorization")) != "" || !a.uiSession(r)
 }
 
-func actorOf(r *http.Request) string {
-	if isAgent(r) {
+func (a *API) actorOf(r *http.Request) string {
+	if a.isAgent(r) {
 		return "agent"
 	}
 	return "user"
@@ -176,14 +200,14 @@ func localTarget(next string) string {
 // Host passt. Das SameSite=Lax-Cookie schützt nicht gegen Seiten auf einem
 // anderen localhost-Port, die zählen als gleiche Site. Bearer-Aufrufe kommen
 // nicht aus dem Browser und tragen kein Cookie-Risiko.
-func sameOrigin(next http.Handler) http.Handler {
+func (a *API) sameOrigin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet, http.MethodHead, http.MethodOptions:
 			next.ServeHTTP(w, r)
 			return
 		}
-		if isAgent(r) {
+		if a.isAgent(r) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -203,9 +227,9 @@ func sameOrigin(next http.Handler) http.Handler {
 
 // uiOnly sperrt eine Route für den Bearer. Das betrifft alles, was der Mensch
 // entscheidet: Zugangsdaten, Limits, Token und die Versandfreigabe.
-func uiOnly(h http.HandlerFunc) http.HandlerFunc {
+func (a *API) uiOnly(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if isAgent(r) {
+		if a.isAgent(r) {
 			writeError(w, http.StatusForbidden, "ui_only", "Nur über die UI erlaubt")
 			return
 		}

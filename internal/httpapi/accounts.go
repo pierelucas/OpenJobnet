@@ -123,7 +123,7 @@ func (a *API) apiQueueSend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Der Agent sendet nur mit der Freigabe aus der UI (§12, wie worker_start).
-	if isAgent(r) {
+	if a.isAgent(r) {
 		if ok, err := a.App.AgentMaySend(r.Context()); err != nil || !ok {
 			writeError(w, http.StatusForbidden, "agent_send_disabled", "Versand durch den Agenten ist nicht freigegeben")
 			return

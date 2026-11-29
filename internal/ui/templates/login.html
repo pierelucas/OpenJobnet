@@ -14,10 +14,10 @@
     </div>
     <div class="Box-body">
       {{if .Flash}}<div class="flash flash-error mb-3">{{.Flash}}</div>{{end}}
-      <p class="color-fg-muted">Token aus <code>{{.Data}}</code> einfügen.</p>
+      <p class="color-fg-muted">UI-Token aus <code>{{.Data}}</code> einfügen. Der MCP-Token aus <code>mcp.token</code> gilt hier nicht.</p>
       <form method="post" action="/login">
         <div class="form-group">
-          <label class="form-label" for="token">Token</label>
+          <label class="form-label" for="token">UI-Token</label>
           <input class="form-control input-block" id="token" name="token" type="password" autocomplete="current-password" required autofocus>
         </div>
         <button class="btn btn-primary btn-block" type="submit">Anmelden</button>

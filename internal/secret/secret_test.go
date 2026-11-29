@@ -70,3 +70,31 @@ func TestEqual(t *testing.T) {
 		t.Fatal("must differ")
 	}
 }
+
+func TestEnsureUITokenMigration(t *testing.T) {
+	dir := t.TempDir()
+	bearer, err := EnsureToken(filepath.Join(dir, "mcp.token"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "ui.token")
+	ui, created, err := EnsureUIToken(path, bearer)
+	if err != nil || !created || ui == bearer || len(ui) < 32 {
+		t.Fatalf("first start: created=%v err=%v", created, err)
+	}
+	if st, _ := os.Stat(path); st.Mode().Perm() != 0o600 {
+		t.Fatalf("mode = %v", st.Mode())
+	}
+	again, created, err := EnsureUIToken(path, bearer)
+	if err != nil || created || again != ui {
+		t.Fatalf("second start: created=%v same=%v err=%v", created, again == ui, err)
+	}
+	// Eine Datei mit dem Bearer-Wert (z. B. von Hand kopiert) wird ersetzt.
+	if err := os.WriteFile(path, []byte(bearer), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fixed, created, err := EnsureUIToken(path, bearer)
+	if err != nil || !created || fixed == bearer {
+		t.Fatalf("bearer copy not replaced: %v %v", created, err)
+	}
+}

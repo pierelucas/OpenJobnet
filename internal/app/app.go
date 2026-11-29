@@ -31,7 +31,8 @@ type App struct {
 	Store       *store.Store
 	DataDir     string
 	SecretsPath string
-	TokenPath   string
+	TokenPath   string // MCP-/API-Bearer
+	UITokenPath string // Login der Control-UI
 	Renderer    *document.Renderer
 	LLM         *document.LLM
 

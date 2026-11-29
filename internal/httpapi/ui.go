@@ -65,6 +65,7 @@ func (a *API) uiMux() http.Handler {
 	mux.HandleFunc("POST /settings/llm", a.settingsLLM)
 	mux.HandleFunc("POST /settings/llm-key", a.settingsLLMKey)
 	mux.HandleFunc("POST /settings/token/rotate", a.settingsRotate)
+	mux.HandleFunc("POST /settings/ui-token/rotate", a.settingsUIRotate)
 	mux.HandleFunc("POST /settings/agent-send", a.settingsAgentSend)
 	return mux
 }
@@ -447,6 +448,9 @@ type settingsData struct {
 	LLMKeySet    bool
 	AgentMaySend bool
 	TokenPath    string
+	UITokenPath  string
+	Confirm      string
+	UIConfirm    string
 }
 
 func (a *API) settingsPage(w http.ResponseWriter, r *http.Request) {
@@ -464,6 +468,9 @@ func (a *API) settingsPage(w http.ResponseWriter, r *http.Request) {
 		LLMModel:     settings["llm_model"],
 		AgentMaySend: agent,
 		TokenPath:    a.App.TokenPath,
+		UITokenPath:  a.App.UITokenPath,
+		Confirm:      rotateConfirm,
+		UIConfirm:    uiRotateConfirm,
 	}
 	if sec, err := secret.Load(a.App.SecretsPath); err == nil {
 		data.LLMKeySet = sec.LLM.APIKey != ""
@@ -526,21 +533,52 @@ func (a *API) settingsLLMKey(w http.ResponseWriter, r *http.Request) {
 	redirectMsg(w, r, "/settings", "Schlüssel gespeichert.", "success")
 }
 
+// RotateConfirm und UIRotateConfirm sind die wörtlichen Bestätigungen im
+// Dialog. Ohne sie dreht der Server nichts.
+const (
+	rotateConfirm   = "MCP-TOKEN DREHEN"
+	uiRotateConfirm = "UI-TOKEN DREHEN"
+)
+
+// settingsRotate dreht den MCP-Bearer. UI-Sitzungen bleiben, MCP-Clients
+// brauchen den neuen Wert aus der Datei.
 func (a *API) settingsRotate(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad form", http.StatusBadRequest)
+		return
+	}
+	if r.FormValue("confirm") != rotateConfirm {
+		redirectMsg(w, r, "/settings", "Nicht gedreht: Bestätigung fehlt.", "error")
+		return
+	}
 	token, err := secret.RotateToken(a.App.TokenPath)
 	if err != nil {
 		redirectMsg(w, r, "/settings", "Token konnte nicht gedreht werden.", "error")
 		return
 	}
 	a.setToken(token)
-	http.SetCookie(w, &http.Cookie{
-		Name:     sessionCookie,
-		Value:    token,
-		Path:     "/",
-		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
-	})
-	redirectMsg(w, r, "/settings", "Token gedreht.", "success")
+	redirectMsg(w, r, "/settings", "MCP-Token gedreht. Neuer Wert steht in der Token-Datei.", "success")
+}
+
+// settingsUIRotate dreht den UI-Token und beendet alle UI-Sitzungen,
+// auch die eigene.
+func (a *API) settingsUIRotate(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad form", http.StatusBadRequest)
+		return
+	}
+	if r.FormValue("confirm") != uiRotateConfirm {
+		redirectMsg(w, r, "/settings", "Nicht gedreht: Bestätigung fehlt.", "error")
+		return
+	}
+	token, err := secret.RotateToken(a.App.UITokenPath)
+	if err != nil {
+		redirectMsg(w, r, "/settings", "UI-Token konnte nicht gedreht werden.", "error")
+		return
+	}
+	a.setUIToken(token)
+	setSessionCookie(w, r, "", -1)
+	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }
 
 func (a *API) settingsAgentSend(w http.ResponseWriter, r *http.Request) {

@@ -74,12 +74,12 @@ func (a *API) apiRuns(w http.ResponseWriter, r *http.Request) {
 	if !a.decode(w, r, &body) {
 		return
 	}
-	a.startRun(w, r, body, actorOf(r))
+	a.startRun(w, r, body, a.actorOf(r))
 }
 
 func (a *API) apiRunAction(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err := a.runAction(r.Context(), id, r.PathValue("action"), actorOf(r)); err != nil {
+	if err := a.runAction(r.Context(), id, r.PathValue("action"), a.actorOf(r)); err != nil {
 		code := http.StatusConflict
 		if errors.Is(err, errUnknownAction) {
 			code = http.StatusNotFound

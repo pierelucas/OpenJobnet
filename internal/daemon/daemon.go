@@ -70,6 +70,17 @@ func (d *Daemon) Run(ctx context.Context) error {
 	}
 	d.token = token
 
+	// Eigener Login für die Control-UI. Bestehende Installationen bekommen
+	// ihn beim ersten Start nach dem Update; geloggt wird nur der Pfad.
+	uiTokenPath := filepath.Join(d.cfg.DataDir, "ui.token")
+	uiToken, created, err := secret.EnsureUIToken(uiTokenPath, token)
+	if err != nil {
+		return err
+	}
+	if created {
+		log.Printf("UI-Token angelegt: %s (die UI nimmt den MCP-Token nicht mehr an)", uiTokenPath)
+	}
+
 	if rot, err := logging.New(filepath.Join(d.cfg.DataDir, "logs", "gateway.log"), 10<<20); err == nil {
 		log.SetOutput(io.MultiWriter(os.Stdout, rot))
 		defer rot.Close()
@@ -123,6 +134,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 		DataDir:     d.cfg.DataDir,
 		SecretsPath: secretsPath,
 		TokenPath:   tokenPath,
+		UITokenPath: uiTokenPath,
 		Renderer:    renderer,
 		Sources:     sources,
 		Browser:     d.worker,
@@ -160,6 +172,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 		Metrics:  sampler,
 		Handover: handoverManager,
 		Token:    d.token,
+		UIToken:  uiToken,
 		Version:  d.version,
 		Headless: d.Headless,
 	}

@@ -76,7 +76,7 @@ Aus dem CSS-Paket `dist/primer.css` nach `assets/primer/primer.css`. `VERSION` e
 
 `layout.html` bindet `/assets/primer.css` per `embed` ein. `<html lang="de" data-color-mode="light" data-light-theme="light" data-dark-theme="dark">`. Kopfschalter schreibt Cookie `stj_color_mode` und setzt das Attribut, ohne Reload-Pflicht. Shell ist `UnderlineNav` plus `Pagehead`. Eine `btn-primary` pro Seite. Markup und Statusfarben exakt ARCHITECTURE §12.1. Eigene CSS-Datei nur `internal/ui/handover.css` für die noVNC-Höhe.
 
-UI-Login: `POST /login` mit Bearer setzt Cookie `stj_session` (HttpOnly, SameSite=Lax, Secure nur wenn Bind nicht loopback). Seiten aus §12 außer Handover und System: Gerüst mit Laufstatus-Leiste (noch „kein Lauf“).
+UI-Login: `POST /login` mit dem UI-Token aus `ui.token` (nicht dem Bearer) setzt Cookie `stj_ui` mit einer Sitzungs-ID (HttpOnly, SameSite=Strict, Secure unter TLS), siehe ARCHITECTURE §3. Seiten aus §12 außer Handover und System: Gerüst mit Laufstatus-Leiste (noch „kein Lauf“).
 
 Implementieren, exakt §13, ohne Zusatzfelder:
 
@@ -167,7 +167,7 @@ Der Worker setzt `DISPLAY` selbst und gibt ihn nur in der Daemon-Antwort von `/p
 
 Erlaubte Worker-Aktionen §9.2. Passwortfeld, zweiter Faktor, Captcha → sofort `needs_human` mit Grund `login` oder `captcha`. Kein OCR, kein Koordinatenklick, kein Screenshot an den Daemon.
 
-UI bettet noVNC auf `/handover/{job_id}/ws`. Websocket nur mit gültigem `stj_session`. MCP-Bearer → 401. Eingaben nicht loggen. „Weiter“ → `POST /portal/continue`. `still_blocked` lässt VNC offen. E-Mail-Sender wartet nicht auf die Profilsperre.
+UI bettet noVNC auf `/handover/{job_id}/ws`. Websocket nur mit gültiger UI-Sitzung (`stj_ui`). MCP-Bearer → 401. Eingaben nicht loggen. „Weiter“ → `POST /portal/continue`. `still_blocked` lässt VNC offen. E-Mail-Sender wartet nicht auf die Profilsperre.
 
 `POST /api/browser/reset` mit exakt `PROFIL LOESCHEN`: Worker beenden, Verzeichnis löschen, sonst nichts.
 

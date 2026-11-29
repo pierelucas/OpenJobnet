@@ -21,9 +21,9 @@ func (a *API) apiMux() http.Handler {
 	mux.HandleFunc("PUT /api/settings/dedup", a.apiSettingsDedup)
 	mux.HandleFunc("PUT /api/settings/sender", a.apiSettingsSender)
 	mux.HandleFunc("PUT /api/settings/llm", a.apiSettingsLLM)
-	mux.HandleFunc("PUT /api/settings/llm-key", uiOnly(a.apiSettingsLLMKey))
-	mux.HandleFunc("POST /api/settings/token/rotate", uiOnly(a.apiRotate))
-	mux.HandleFunc("PUT /api/settings/agent-send", uiOnly(a.apiAgentSend))
+	mux.HandleFunc("PUT /api/settings/llm-key", a.uiOnly(a.apiSettingsLLMKey))
+	mux.HandleFunc("POST /api/settings/token/rotate", a.uiOnly(a.apiRotate))
+	mux.HandleFunc("PUT /api/settings/agent-send", a.uiOnly(a.apiAgentSend))
 
 	mux.HandleFunc("GET /api/portals", a.apiPortals)
 	mux.HandleFunc("GET /api/jobs", a.apiJobs)
@@ -46,10 +46,10 @@ func (a *API) apiMux() http.Handler {
 	mux.HandleFunc("POST /api/cv/{id}/use-original", a.apiCVOriginal)
 
 	mux.HandleFunc("GET /api/accounts", a.apiAccounts)
-	mux.HandleFunc("POST /api/accounts", uiOnly(a.apiAccountCreate))
-	mux.HandleFunc("PUT /api/accounts/{id}", uiOnly(a.apiAccountUpdate))
-	mux.HandleFunc("DELETE /api/accounts/{id}", uiOnly(a.apiAccountDelete))
-	mux.HandleFunc("PUT /api/accounts/{id}/secret", uiOnly(a.apiAccountSecret))
+	mux.HandleFunc("POST /api/accounts", a.uiOnly(a.apiAccountCreate))
+	mux.HandleFunc("PUT /api/accounts/{id}", a.uiOnly(a.apiAccountUpdate))
+	mux.HandleFunc("DELETE /api/accounts/{id}", a.uiOnly(a.apiAccountDelete))
+	mux.HandleFunc("PUT /api/accounts/{id}/secret", a.uiOnly(a.apiAccountSecret))
 	mux.HandleFunc("POST /api/accounts/{id}/test", a.apiAccountTest)
 	mux.HandleFunc("POST /api/accounts/{id}/test-imap", a.apiAccountTestIMAP)
 	mux.HandleFunc("POST /api/queue/send", a.apiQueueSend)
@@ -96,6 +96,7 @@ func (a *API) apiSettings(w http.ResponseWriter, r *http.Request) {
 		"settings":       settings,
 		"agent_may_send": agent,
 		"token_path":     a.App.TokenPath,
+		"ui_token_path":  a.App.UITokenPath,
 	})
 }
 

@@ -47,10 +47,37 @@
       <p class="color-fg-muted">Das Tageslimit bleibt hart. Der Agent kann Full Auto nicht selbst starten.</p>
       <button class="btn" type="submit">Speichern</button>
     </form>
-    <form method="post" action="/settings/token/rotate">
-      <p class="color-fg-muted">Token liegt in <code>{{.Data.TokenPath}}</code>. Drehen entwertet alte Sitzungen.</p>
-      <button class="btn btn-danger" type="submit">Token drehen</button>
-    </form>
+    <h3 class="h5 mt-3">MCP-Token</h3>
+    <p class="color-fg-muted">Für MCP-Clients und Agenten. Liegt in <code>{{.Data.TokenPath}}</code>. Er öffnet die UI nicht und erreicht keine Zugangsdaten, Limits oder Freigaben.</p>
+    <button class="btn btn-danger" type="button" popovertarget="rotate-mcp">MCP-Token drehen …</button>
+    <dialog popover id="rotate-mcp" class="Box p-3" aria-labelledby="rotate-mcp-t">
+      <h3 class="h5" id="rotate-mcp-t">MCP-Token drehen?</h3>
+      <p class="color-fg-muted">Alle MCP-Clients verlieren sofort den Zugang, bis sie den neuen Wert aus der Datei bekommen. Deine UI-Sitzung bleibt.</p>
+      <form method="post" action="/settings/token/rotate">
+        <div class="form-group">
+          <label class="form-label" for="rotate-mcp-confirm">Zur Bestätigung <code>{{.Data.Confirm}}</code> eingeben</label>
+          <input class="form-control input-block" id="rotate-mcp-confirm" name="confirm" autocomplete="off" required pattern="{{.Data.Confirm}}">
+        </div>
+        <button class="btn btn-danger" type="submit">Drehen</button>
+        <button class="btn" type="button" popovertarget="rotate-mcp" popovertargetaction="hide">Abbrechen</button>
+      </form>
+    </dialog>
+
+    <h3 class="h5 mt-3">UI-Token</h3>
+    <p class="color-fg-muted">Nur für diese Oberfläche. Liegt in <code>{{.Data.UITokenPath}}</code>. Nicht an Agenten weitergeben.</p>
+    <button class="btn btn-danger" type="button" popovertarget="rotate-ui">UI-Token drehen …</button>
+    <dialog popover id="rotate-ui" class="Box p-3" aria-labelledby="rotate-ui-t">
+      <h3 class="h5" id="rotate-ui-t">UI-Token drehen?</h3>
+      <p class="color-fg-muted">Alle UI-Sitzungen enden, auch diese. Danach mit dem neuen Wert aus der Datei anmelden.</p>
+      <form method="post" action="/settings/ui-token/rotate">
+        <div class="form-group">
+          <label class="form-label" for="rotate-ui-confirm">Zur Bestätigung <code>{{.Data.UIConfirm}}</code> eingeben</label>
+          <input class="form-control input-block" id="rotate-ui-confirm" name="confirm" autocomplete="off" required pattern="{{.Data.UIConfirm}}">
+        </div>
+        <button class="btn btn-danger" type="submit">Drehen und abmelden</button>
+        <button class="btn" type="button" popovertarget="rotate-ui" popovertargetaction="hide">Abbrechen</button>
+      </form>
+    </dialog>
   </div>
 </div>
 {{end}}

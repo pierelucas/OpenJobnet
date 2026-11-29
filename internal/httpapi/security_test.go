@@ -30,7 +30,7 @@ func TestLocalTarget(t *testing.T) {
 
 func TestLoginRejectsOpenRedirect(t *testing.T) {
 	_, srv := newTestAPI(t)
-	resp, err := noRedirect().PostForm(srv.URL+"/login", url.Values{"token": {"t0ken"}, "next": {"//evil.example/x"}})
+	resp, err := noRedirect().PostForm(srv.URL+"/login", url.Values{"token": {testUIToken}, "next": {"//evil.example/x"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestLoginPageHasForm(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
-	if b := readBody(t, resp); !strings.Contains(b, `name="token"`) || !strings.Contains(b, "mcp.token") {
+	if b := readBody(t, resp); !strings.Contains(b, `name="token"`) || !strings.Contains(b, "ui.token") {
 		t.Fatalf("login page = %q", b)
 	}
 }
