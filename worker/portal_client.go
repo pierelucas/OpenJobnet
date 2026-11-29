@@ -23,8 +23,19 @@ type PortalOpenRequest struct {
 	Timezone   string       `json:"timezone"`
 	Humanize   bool         `json:"humanize"`
 	Proxy      *ProxyConfig `json:"proxy,omitempty"`
+	// ConsentSelector ist der Knopf, der den Cookie-Hinweis ablehnt.
+	ConsentSelector string `json:"consent_selector,omitempty"`
 }
 
+// PageCandidate ist eine Adresse, die der Worker im Kontaktblock fand.
+type PageCandidate struct {
+	Email   string `json:"email"`
+	Context string `json:"context"`
+	Mailto  bool   `json:"mailto"`
+}
+
+// ProxyConfig geht nur an den Worker. String() verdeckt das Passwort, damit
+// ein versehentliches Loggen es nicht ausgibt.
 type ProxyConfig struct {
 	Server   string `json:"server"`
 	Username string `json:"username"`
@@ -44,6 +55,19 @@ func (p *Process) PortalStatus(ctx context.Context) (PortalStatus, error) {
 func (p *Process) PortalContinue(ctx context.Context) (PortalStatus, error) {
 	var out PortalStatus
 	return out, p.call(ctx, http.MethodPost, "/portal/continue", map[string]any{}, &out)
+}
+
+func (p *Process) PortalContacts(ctx context.Context, selector, heading string) ([]PageCandidate, error) {
+	var out struct {
+		Candidates []PageCandidate `json:"candidates"`
+	}
+	err := p.call(ctx, http.MethodPost, "/portal/contacts", map[string]string{"selector": selector, "heading": heading}, &out)
+	return out.Candidates, err
+}
+
+func (p *Process) PortalClose(ctx context.Context) (PortalStatus, error) {
+	var out PortalStatus
+	return out, p.call(ctx, http.MethodPost, "/portal/close", map[string]any{}, &out)
 }
 
 func (p *Process) call(ctx context.Context, method, path string, in, out any) error {
@@ -77,3 +101,13 @@ func (p *Process) call(ctx context.Context, method, path string, in, out any) er
 	}
 	return json.NewDecoder(resp.Body).Decode(out)
 }
+
+func (c ProxyConfig) String() string {
+	pw := ""
+	if c.Password != "" {
+		pw = "***"
+	}
+	return fmt.Sprintf("{server:%s username:%s password:%s}", c.Server, c.Username, pw)
+}
+
+func (c ProxyConfig) GoString() string { return c.String() }

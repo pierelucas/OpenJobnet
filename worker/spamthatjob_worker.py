@@ -1,5 +1,6 @@
 """Worker: Druck und Portal. Ein Prozess, ein Profil, eine Sperre."""
 import fcntl
+import hmac
 import json
 import os
 import sys
@@ -15,6 +16,56 @@ TOKEN = os.environ.get("STJ_WORKER_TOKEN", "")
 ADDR = os.environ.get("STJ_WORKER_ADDR", "127.0.0.1:0")
 SESSION = PortalSession()
 LOCK = threading.Lock()
+
+
+PROFILE_LOCK = {"file": None}
+
+
+def acquire_profile(profile_dir):
+    """Ein Browser pro Worker (LOCK) und flock auf {profile}/.lock.
+
+    Der Dateigriff bleibt offen, solange die Sitzung läuft. Wird er
+    geschlossen, fällt die Sperre.
+    """
+    if not LOCK.acquire(blocking=False):
+        return "busy"
+    try:
+        os.makedirs(profile_dir, mode=0o700, exist_ok=True)
+        fh = open(os.path.join(profile_dir, ".lock"), "w")
+        try:
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            fh.close()
+            raise
+    except OSError:
+        LOCK.release()
+        return "profile_locked"
+    PROFILE_LOCK["file"] = fh
+    return None
+
+
+def release_profile():
+    fh = PROFILE_LOCK["file"]
+    PROFILE_LOCK["file"] = None
+    if fh is not None:
+        try:
+            fcntl.flock(fh, fcntl.LOCK_UN)
+        finally:
+            fh.close()
+    try:
+        LOCK.release()
+    except RuntimeError:
+        pass
+
+
+def close_session():
+    try:
+        status = SESSION.close()
+    except Exception:  # noqa: BLE001
+        status = {"state": "closed", "reason": None, "display": None}
+    if PROFILE_LOCK["file"] is not None:
+        release_profile()
+    return status
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -33,7 +84,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _authorized(self):
-        return bool(TOKEN) and self.headers.get("Authorization", "") == "Bearer " + TOKEN
+        return bool(TOKEN) and hmac.compare_digest(self.headers.get("Authorization", ""), "Bearer " + TOKEN)
 
     def _body(self):
         length = int(self.headers.get("Content-Length", "0") or "0")
@@ -43,6 +94,31 @@ class Handler(BaseHTTPRequestHandler):
             return json.loads(self.rfile.read(length))
         except json.JSONDecodeError:
             return None
+
+    def _portal_open(self, payload):
+        profile_dir = payload.get("profile_dir")
+        url = payload.get("url") or ""
+        if not profile_dir:
+            return self._send(400, {"error": "profile_missing"})
+        if not url.startswith("https://"):
+            return self._send(400, {"error": "url_rejected"})
+        err = acquire_profile(profile_dir)
+        if err:
+            return self._send(409, {"error": err})
+        try:
+            status = SESSION.open(
+                profile_dir=profile_dir,
+                url=url,
+                locale=payload.get("locale"),
+                timezone=payload.get("timezone"),
+                humanize=payload.get("humanize", True),
+                proxy=payload.get("proxy"),
+                consent_selector=payload.get("consent_selector"),
+            )
+        except Exception as exc:  # noqa: BLE001
+            close_session()
+            return self._send(500, {"error": "portal_failed", "message": type(exc).__name__})
+        return self._send(200, status)
 
     def do_GET(self):
         if not self._authorized():
@@ -76,47 +152,21 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"ok": True})
 
         if self.path == "/portal/open":
-            profile_dir = payload.get("profile_dir")
-            if not profile_dir:
-                return self._send(400, {"error": "profile_missing"})
-            os.makedirs(profile_dir, exist_ok=True)
-            # Ein Profil, ein Browser. Ein zweiter Aufruf wird abgewiesen.
-            if not LOCK.acquire(blocking=False):
-                return self._send(409, {"error": "busy"})
-            try:
-                lock_file = open(os.path.join(profile_dir, ".lock"), "w")
-                fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except OSError:
-                LOCK.release()
-                return self._send(409, {"error": "profile_locked"})
-            try:
-                status = SESSION.open(
-                    profile_dir=profile_dir,
-                    url=payload["url"],
-                    locale=payload.get("locale"),
-                    timezone=payload.get("timezone"),
-                    humanize=payload.get("humanize", True),
-                    proxy=payload.get("proxy"),
-                )
-            except Exception as exc:  # noqa: BLE001
-                LOCK.release()
-                return self._send(500, {"error": "portal_failed", "message": str(exc)})
-            return self._send(200, status)
-
+            return self._portal_open(payload)
         if self.path == "/portal/continue":
             try:
                 status = SESSION.continue_()
             except Exception as exc:  # noqa: BLE001
-                return self._send(500, {"error": "portal_failed", "message": str(exc)})
-            if status.get("state") != "needs_human":
-                try:
-                    SESSION.close()
-                except Exception:
-                    pass
-                try:
-                    LOCK.release()
-                except RuntimeError:
-                    pass
+                return self._send(500, {"error": "portal_failed", "message": type(exc).__name__})
+            return self._send(200, status)
+        if self.path == "/portal/contacts":
+            try:
+                found = SESSION.contacts(selector=payload.get("selector"), heading=payload.get("heading") or "")
+            except Exception as exc:  # noqa: BLE001
+                return self._send(409, {"error": "no_session", "message": type(exc).__name__})
+            return self._send(200, {"candidates": found})
+        if self.path == "/portal/close":
+            status = close_session()
             return self._send(200, status)
 
         return self._send(404, {"error": "not_found"})
@@ -137,7 +187,7 @@ def main():
         pass
     finally:
         server.server_close()
-        SESSION.close()
+        close_session()
     return 0
 
 
