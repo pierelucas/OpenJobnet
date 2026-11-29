@@ -56,6 +56,7 @@ func (a *API) uiMux() http.Handler {
 	mux.HandleFunc("POST /browser/reset", a.uiBrowserReset)
 	mux.HandleFunc("GET /accounts", a.accountsPage)
 	mux.HandleFunc("POST /accounts", a.accountsCreate)
+	mux.HandleFunc("POST /accounts/{id}", a.accountsCreate)
 	mux.HandleFunc("POST /accounts/{id}/delete", a.accountsDelete)
 	mux.HandleFunc("POST /accounts/{id}/test", a.accountsTest)
 	mux.HandleFunc("POST /accounts/{id}/send", a.accountsSend)
@@ -359,6 +360,7 @@ func (a *API) rulesDelete(w http.ResponseWriter, r *http.Request) {
 type accountsData struct {
 	Accounts []store.Account
 	Caps     []mail.Cap
+	Form     store.Account // Werte im Formular; ID != 0 heißt Bearbeiten
 }
 
 func (a *API) accountsPage(w http.ResponseWriter, r *http.Request) {
@@ -368,10 +370,18 @@ func (a *API) accountsPage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	p.Data = accountsData{Accounts: list, Caps: mail.Caps}
+	form := store.Account{Port: 587, DailyCap: 30, MinIntervalSeconds: 45, IMAPPort: 993}
+	if id, _ := strconv.ParseInt(r.URL.Query().Get("edit"), 10, 64); id != 0 {
+		if acc, err := a.App.Account(r.Context(), id); err == nil {
+			form = acc
+		}
+	}
+	p.Data = accountsData{Accounts: list, Caps: mail.Caps, Form: form}
 	_ = uiRender(w, "accounts", p)
 }
 
+// accountsCreate legt an (POST /accounts) oder ändert (POST /accounts/{id}).
+// Leere Passwortfelder lassen beim Ändern die gespeicherten Werte stehen.
 func (a *API) accountsCreate(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "bad form", http.StatusBadRequest)
@@ -394,11 +404,25 @@ func (a *API) accountsCreate(w http.ResponseWriter, r *http.Request) {
 		IMAPPort:           imapPort,
 		IMAPUsername:       strings.TrimSpace(r.FormValue("imap_username")),
 	}
-	if _, err := a.App.CreateAccount(r.Context(), acc, r.FormValue("password"), r.FormValue("imap_password")); err != nil {
-		redirectMsg(w, r, "/accounts", err.Error(), "error")
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if id == 0 {
+		if _, err := a.App.CreateAccount(r.Context(), acc, r.FormValue("password"), r.FormValue("imap_password")); err != nil {
+			redirectMsg(w, r, "/accounts", err.Error(), "error")
+			return
+		}
+		redirectMsg(w, r, "/accounts", "Konto gespeichert.", "success")
 		return
 	}
-	redirectMsg(w, r, "/accounts", "Konto gespeichert.", "success")
+	acc.ID = id
+	if _, err := a.App.Account(r.Context(), id); err != nil {
+		redirectMsg(w, r, "/accounts", "Konto nicht gefunden.", "error")
+		return
+	}
+	if err := a.App.UpdateAccount(r.Context(), acc, r.FormValue("password"), r.FormValue("imap_password")); err != nil {
+		redirectMsg(w, r, "/accounts?edit="+strconv.FormatInt(id, 10), err.Error(), "error")
+		return
+	}
+	redirectMsg(w, r, "/accounts", "Konto geändert.", "success")
 }
 
 func (a *API) accountsDelete(w http.ResponseWriter, r *http.Request) {
