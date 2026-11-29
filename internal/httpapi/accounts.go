@@ -122,6 +122,13 @@ func (a *API) apiQueueSend(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "queue", "Queue läuft nicht")
 		return
 	}
+	// Der Agent sendet nur mit der Freigabe aus der UI (§12, wie worker_start).
+	if isAgent(r) {
+		if ok, err := a.App.AgentMaySend(r.Context()); err != nil || !ok {
+			writeError(w, http.StatusForbidden, "agent_send_disabled", "Versand durch den Agenten ist nicht freigegeben")
+			return
+		}
+	}
 	sent, err := a.Queue.SendOnce(r.Context(), body.AccountID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "send", err.Error())

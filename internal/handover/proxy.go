@@ -11,10 +11,9 @@ import (
 var upgrader = websocket.Upgrader{
 	ReadBufferSize:  32 * 1024,
 	WriteBufferSize: 32 * 1024,
-	CheckOrigin: func(r *http.Request) bool {
-		// Der Handler hängt hinter der UI-Session und ist nur lokal gebunden.
-		return true
-	},
+	// CheckOrigin bleibt beim Standard von gorilla/websocket: Origin muss zum
+	// Host passen. Eine Seite auf einem anderen localhost-Port gilt für das
+	// SameSite-Cookie als gleiche Site und dürfte sonst die VNC-Sitzung öffnen.
 }
 
 // Proxy vermittelt noVNC-Websocket-Frames an den lokalen RFB-Port. Es wird

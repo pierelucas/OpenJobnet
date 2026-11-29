@@ -55,9 +55,9 @@ func (a *API) Router() http.Handler {
 	mux.HandleFunc("POST /logout", a.logout)
 
 	if !a.Headless {
-		mux.Handle("/", a.requireSession(a.uiMux()))
+		mux.Handle("/", a.requireSession(sameOrigin(a.uiMux())))
 	}
-	mux.Handle("/api/", a.authenticate(a.apiMux()))
+	mux.Handle("/api/", a.authenticate(sameOrigin(a.apiMux())))
 	if a.MCP != nil {
 		mux.Handle("/mcp", a.authenticate(a.MCP))
 	} else {
@@ -113,13 +113,10 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 		Value:    a.token(),
 		Path:     "/",
 		HttpOnly: true,
+		Secure:   r.TLS != nil,
 		SameSite: http.SameSiteLaxMode,
 	})
-	target := r.FormValue("next")
-	if target == "" || target[0] != '/' {
-		target = "/"
-	}
-	http.Redirect(w, r, target, http.StatusSeeOther)
+	http.Redirect(w, r, localTarget(r.FormValue("next")), http.StatusSeeOther)
 }
 
 func (a *API) logout(w http.ResponseWriter, r *http.Request) {
@@ -159,4 +156,59 @@ func actorOf(r *http.Request) string {
 		return "agent"
 	}
 	return "user"
+}
+
+// localTarget lässt nur einen Pfad auf diesem Host zu. "//host" und "/\host"
+// würden Browser sonst auf einen fremden Host leiten.
+func localTarget(next string) string {
+	if next == "" || next[0] != '/' || strings.HasPrefix(next, "//") || strings.HasPrefix(next, "/\\") ||
+		strings.ContainsAny(next, "\r\n") {
+		return "/"
+	}
+	u, err := url.Parse(next)
+	if err != nil || u.Scheme != "" || u.Host != "" {
+		return "/"
+	}
+	return next
+}
+
+// sameOrigin weist schreibende Cookie-Anfragen ab, deren Origin nicht zum
+// Host passt. Das SameSite=Lax-Cookie schützt nicht gegen Seiten auf einem
+// anderen localhost-Port, die zählen als gleiche Site. Bearer-Aufrufe kommen
+// nicht aus dem Browser und tragen kein Cookie-Risiko.
+func sameOrigin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet, http.MethodHead, http.MethodOptions:
+			next.ServeHTTP(w, r)
+			return
+		}
+		if isAgent(r) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if origin := r.Header.Get("Origin"); origin != "" {
+			u, err := url.Parse(origin)
+			if err != nil || u.Host != r.Host {
+				writeError(w, http.StatusForbidden, "cross_origin", "Anfrage von fremder Herkunft")
+				return
+			}
+		} else if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" && site != "none" {
+			writeError(w, http.StatusForbidden, "cross_origin", "Anfrage von fremder Herkunft")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// uiOnly sperrt eine Route für den Bearer. Das betrifft alles, was der Mensch
+// entscheidet: Zugangsdaten, Limits, Token und die Versandfreigabe.
+func uiOnly(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if isAgent(r) {
+			writeError(w, http.StatusForbidden, "ui_only", "Nur über die UI erlaubt")
+			return
+		}
+		h(w, r)
+	}
 }
