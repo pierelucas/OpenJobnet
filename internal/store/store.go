@@ -118,6 +118,11 @@ func (s *Store) Transition(ctx context.Context, entity string, id int64, from, t
 	if _, err := tx.ExecContext(ctx, update, to, id); err != nil {
 		return err
 	}
+	if entity == "run" && to == "stopped" {
+		if _, err := tx.ExecContext(ctx, `UPDATE runs SET stopped_at = ? WHERE id = ?`, nowUTC(), id); err != nil {
+			return err
+		}
+	}
 	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO events (at, entity, entity_id, from_status, to_status, reason, actor, agent_session_id)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
