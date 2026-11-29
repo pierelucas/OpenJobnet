@@ -40,6 +40,7 @@ type Application struct {
 	Error          string
 	SMTPAccountID  int64
 	QueuedAt       string
+	SentAt         string // RFC 3339 UTC aus MarkSent, leer bis zum Versand
 	ManualResend   bool
 	AgentSessionID string
 }
@@ -108,11 +109,11 @@ func (s *Store) Application(ctx context.Context, id int64) (Application, error) 
 		`SELECT id, job_id, attempt, channel, status, COALESCE(to_email,''), COALESCE(subject,''),
 		        COALESCE(body_text,''), COALESCE(body_html,''), COALESCE(template_id,''),
 		        COALESCE(rule_id,0), COALESCE(sample_id,0), COALESCE(cv_id,0), COALESCE(error,''),
-		        COALESCE(smtp_account_id,0), COALESCE(queued_at,''), manual_resend
+		        COALESCE(smtp_account_id,0), COALESCE(queued_at,''), COALESCE(sent_at,''), manual_resend
 		   FROM applications WHERE id = ?`, id).
 		Scan(&a.ID, &a.JobID, &a.Attempt, &a.Channel, &a.Status, &a.ToEmail, &a.Subject,
 			&a.BodyText, &a.BodyHTML, &a.TemplateID, &a.RuleID, &a.SampleID, &a.CVId, &a.Error,
-			&a.SMTPAccountID, &a.QueuedAt, &manual)
+			&a.SMTPAccountID, &a.QueuedAt, &a.SentAt, &manual)
 	a.ManualResend = manual == 1
 	return a, err
 }

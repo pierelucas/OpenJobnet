@@ -2,6 +2,7 @@ package app
 
 import (
 	"archive/zip"
+	"bytes"
 	"context"
 	"encoding/csv"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/pierelucas/SpamThatJob/internal/metrics"
@@ -59,11 +61,10 @@ func (a *App) Export(ctx context.Context, ids []int64) (string, error) {
 	defer f.Close()
 
 	zw := zip.NewWriter(f)
-	csvFile, err := zw.Create("applications.csv")
-	if err != nil {
-		return "", err
-	}
-	w := csv.NewWriter(csvFile)
+	// Die CSV entsteht erst im Speicher: zw.Create für die PDFs schließt den
+	// vorigen Eintrag, ein gepufferter CSV-Writer darauf bliebe leer.
+	var csvBuf bytes.Buffer
+	w := csv.NewWriter(&csvBuf)
 	_ = w.Write([]string{"id", "stelle", "firma", "empfaenger", "status", "versuche", "gesendet", "fehler"})
 
 	for _, id := range ids {
@@ -72,10 +73,10 @@ func (a *App) Export(ctx context.Context, ids []int64) (string, error) {
 			continue
 		}
 		job, _ := a.Store.Job(ctx, row.JobID)
-		_ = w.Write([]string{
+		_ = w.Write(csvSafe(
 			strconv.FormatInt(row.ID, 10), job.Title, job.Company, row.ToEmail,
-			row.Status, strconv.Itoa(row.Attempt), "", row.Error,
-		})
+			row.Status, strconv.Itoa(row.Attempt), sentLocal(row.SentAt), row.Error,
+		))
 		arts, _ := a.Store.Artifacts(ctx, id)
 		for _, art := range arts {
 			if err := addFile(zw, fmt.Sprintf("%d/%s", id, filepath.Base(art.Path)), art.Path); err != nil {
@@ -84,10 +85,50 @@ func (a *App) Export(ctx context.Context, ids []int64) (string, error) {
 		}
 	}
 	w.Flush()
+	if err := w.Error(); err != nil {
+		return "", err
+	}
+	csvFile, err := zw.Create("applications.csv")
+	if err != nil {
+		return "", err
+	}
+	if _, err := csvFile.Write(csvBuf.Bytes()); err != nil {
+		return "", err
+	}
 	if err := zw.Close(); err != nil {
 		return "", err
 	}
 	return path, nil
+}
+
+// exportZone ist die Zeitzone der Spalte „gesendet“. Der Zeitstempel trägt
+// den Versatz, damit er eindeutig bleibt.
+const exportZone = "Europe/Berlin"
+
+// sentLocal wandelt sent_at (UTC, RFC 3339) in Ortszeit mit Versatz.
+func sentLocal(sentAt string) string {
+	if sentAt == "" {
+		return ""
+	}
+	t, err := time.Parse(time.RFC3339, sentAt)
+	if err != nil {
+		return sentAt
+	}
+	if loc, err := time.LoadLocation(exportZone); err == nil {
+		t = t.In(loc)
+	}
+	return t.Format(time.RFC3339)
+}
+
+// csvSafe entschärft Zellen, die eine Tabellenkalkulation als Formel liest
+// (Stellentitel und Firmen kommen vom Portal, also von Dritten).
+func csvSafe(cells ...string) []string {
+	for i, c := range cells {
+		if c != "" && strings.ContainsRune("=+-@\t\r", rune(c[0])) {
+			cells[i] = "'" + c
+		}
+	}
+	return cells
 }
 
 func addFile(zw *zip.Writer, name, path string) error {
