@@ -72,7 +72,7 @@ func (a *App) pauseJobForLogin(ctx context.Context, job store.Job, opt EnrichOpt
 	return res, nil
 }
 
-func (a *App) loginProvider(portalID string) (source.LoginSpec, error) {
+func (a *App) loginProvider(ctx context.Context, portalID string) (source.LoginSpec, error) {
 	prov, err := a.provider(portalID)
 	if err != nil {
 		return source.LoginSpec{}, err
@@ -80,6 +80,10 @@ func (a *App) loginProvider(portalID string) (source.LoginSpec, error) {
 	spec, ok := source.LoginOf(prov)
 	if !ok {
 		return spec, ErrNoLogin
+	}
+	// Ausgeschaltet: kein Browser, kein Handover (§4.1).
+	if err := a.RequirePortalEnabled(ctx, portalID); err != nil {
+		return spec, err
 	}
 	return spec, nil
 }
@@ -90,7 +94,7 @@ func (a *App) loginProvider(portalID string) (source.LoginSpec, error) {
 func (a *App) StartLogin(ctx context.Context, portalID string, profileID int64, actor string) (LoginResult, error) {
 	actor = normActor(actor)
 	out := LoginResult{PortalID: portalID, BrowserProfileID: profileID}
-	spec, err := a.loginProvider(portalID)
+	spec, err := a.loginProvider(ctx, portalID)
 	if err != nil {
 		return out, err
 	}
@@ -217,7 +221,7 @@ func (a *App) resumeAfterLogin(ctx context.Context, portalID string, profileID i
 func (a *App) CheckLogin(ctx context.Context, portalID string, profileID int64, actor string) (LoginResult, error) {
 	actor = normActor(actor)
 	out := LoginResult{PortalID: portalID, BrowserProfileID: profileID}
-	spec, err := a.loginProvider(portalID)
+	spec, err := a.loginProvider(ctx, portalID)
 	if err != nil {
 		return out, err
 	}

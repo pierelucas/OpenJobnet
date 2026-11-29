@@ -27,6 +27,7 @@ func (a *API) apiMux() http.Handler {
 
 	mux.HandleFunc("GET /api/portals", a.apiPortals)
 	mux.HandleFunc("GET /api/portals/sessions", a.apiLoginStatus)
+	mux.HandleFunc("PUT /api/portals/{id}", a.uiOnly(a.apiPortalEnabled))
 	mux.HandleFunc("POST /api/portals/{id}/login", a.uiOnly(a.apiLoginStart))
 	mux.HandleFunc("POST /api/portals/{id}/sessions/{profile}/check", a.uiOnly(a.apiLoginCheck))
 	mux.HandleFunc("GET /api/jobs", a.apiJobs)

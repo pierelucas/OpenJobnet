@@ -13,7 +13,7 @@ import (
 	"github.com/pierelucas/SpamThatJob/internal/store"
 )
 
-const instructions = `Du bedienst SpamThatJob. Bewirb nur Stellen mit veröffentlichter Bewerbungsadresse oder über den Portal-Handover. Rate keine Adressen. Hebe kein Tageslimit an. Lies keine Zugangsdaten. Löse kein Captcha. Wenn der Status needs_human ist, nenne dem Nutzer den Pfad /handover/{id} und warte. Wenn der Status needs_login ist oder queue_status login_required meldet, bitte den Nutzer, sich unter /portals selbst anzumelden, und warte; melde dich nie selbst an und frage nie nach Zugangsdaten. Full Auto kannst du nicht starten.`
+const instructions = `Du bedienst SpamThatJob. Bewirb nur Stellen mit veröffentlichter Bewerbungsadresse oder über den Portal-Handover. Rate keine Adressen. Hebe kein Tageslimit an. Lies keine Zugangsdaten. Löse kein Captcha. Wenn der Status needs_human ist, nenne dem Nutzer den Pfad /handover/{id} und warte. Wenn der Status needs_login ist oder queue_status login_required meldet, bitte den Nutzer, sich unter /portals selbst anzumelden, und warte; melde dich nie selbst an und frage nie nach Zugangsdaten. Meldet ein Werkzeug portal_disabled, ist das Portal unter /portals ausgeschaltet; nur der Nutzer schaltet es ein. Full Auto kannst du nicht starten.`
 
 type Server struct {
 	App     *app.App
@@ -320,6 +320,12 @@ func (s *Server) transitionActive(ctx context.Context, from, to string) (*sdk.Ca
 	}
 	if !ok {
 		return nil, okOut{}, errText("kein aktiver Lauf")
+	}
+	if to == "running" {
+		// Ausgeschaltetes Portal: kein Fortsetzen (§4.1).
+		if err := s.App.RequirePortalEnabled(ctx, run.PortalID); err != nil {
+			return nil, okOut{}, err
+		}
 	}
 	if err := s.App.Transition(ctx, "run", run.ID, from, to, "agent", "agent", ""); err != nil {
 		return nil, okOut{}, err

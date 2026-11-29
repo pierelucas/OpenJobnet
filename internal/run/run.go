@@ -83,6 +83,10 @@ func (r *Runner) Execute(ctx context.Context, runID int64) error {
 	if err != nil {
 		return err
 	}
+	// Ausgeschaltetes Portal (§4.1): nichts beginnt, der Lauf pausiert.
+	if err := r.portalGate(ctx, run); err != nil {
+		return err
+	}
 	prov, err := r.Sources.Get(run.PortalID)
 	if err != nil {
 		return r.fail(ctx, runID, "portal: "+err.Error())
@@ -230,7 +234,23 @@ func (r *Runner) check(ctx context.Context, runID int64) error {
 	if run.Status != "running" {
 		return errStop
 	}
+	if err := r.portalGate(ctx, run); err != nil {
+		return errStop
+	}
 	return nil
+}
+
+// portalGate pausiert einen laufenden Lauf, dessen Portal ausgeschaltet ist.
+func (r *Runner) portalGate(ctx context.Context, run store.Run) error {
+	err := r.App.RequirePortalEnabled(ctx, run.PortalID)
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, app.ErrPortalDisabled) && run.Status == "running" {
+		_ = r.Store.Transition(ctx, "run", run.ID, "running", "paused", "portal_disabled", "daemon", "")
+	}
+	r.logf("run %d: %v", run.ID, err)
+	return err
 }
 
 func (r *Runner) fail(ctx context.Context, runID int64, reason string) error {

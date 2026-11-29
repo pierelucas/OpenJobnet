@@ -159,6 +159,9 @@ func (a *App) EnrichJob(ctx context.Context, jobID int64, opt EnrichOptions) (En
 	if err != nil {
 		return res, err
 	}
+	if err := a.RequirePortalEnabled(ctx, job.PortalID); err != nil {
+		return res, err
+	}
 
 	detail, derr := prov.Enrich(ctx, job)
 	switch {

@@ -26,6 +26,9 @@ func (a *App) RunPortal(ctx context.Context, portalID string, profileID int64) (
 	if !a.Sources.Has(p.PortalID) {
 		return "", fmt.Errorf("portal %q ist nicht registriert", p.PortalID)
 	}
+	if err := a.RequirePortalEnabled(ctx, p.PortalID); err != nil {
+		return "", err
+	}
 	return p.PortalID, nil
 }
 

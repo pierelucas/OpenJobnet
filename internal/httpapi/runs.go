@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/pierelucas/SpamThatJob/internal/app"
 	"github.com/pierelucas/SpamThatJob/internal/run"
 	"github.com/pierelucas/SpamThatJob/internal/store"
 )
@@ -34,6 +35,10 @@ func (b runBody) valid() bool {
 func (a *API) startRun(w http.ResponseWriter, r *http.Request, body runBody, actor string) {
 	if body.SearchProfileID != 0 {
 		portal, err := a.App.RunPortal(r.Context(), body.PortalID, body.SearchProfileID)
+		if errors.Is(err, app.ErrPortalDisabled) {
+			writeError(w, http.StatusConflict, "portal_disabled", err.Error())
+			return
+		}
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "bad_run", err.Error())
 			return
@@ -116,6 +121,11 @@ func (a *API) runAction(ctx context.Context, id int64, action, actor string) err
 	default:
 		return errUnknownAction
 	}
+	if to == "running" {
+		if err := a.App.RequireRunPortalEnabled(ctx, id); err != nil {
+			return err
+		}
+	}
 	if err := a.App.Transition(ctx, "run", id, from, to, action, actor, ""); err != nil {
 		return err
 	}
@@ -137,6 +147,7 @@ type dashboardData struct {
 	Accounts []store.Account
 	Browsers []store.BrowserProfile
 	Portals  []map[string]any
+	Off      map[string]bool // ausgeschaltete Portale (§4.1)
 }
 
 func (a *API) dashboard(w http.ResponseWriter, r *http.Request) {
@@ -162,7 +173,13 @@ func (a *API) dashboard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	portals, _ := a.App.PortalList(r.Context())
-	data := dashboardData{Profiles: profiles, Accounts: accounts, Browsers: browsers, Portals: portals}
+	data := dashboardData{Profiles: profiles, Accounts: accounts, Browsers: browsers, Portals: portals, Off: map[string]bool{}}
+	for _, p := range portals {
+		if on, _ := p["enabled"].(bool); !on {
+			id, _ := p["id"].(string)
+			data.Off[id] = true
+		}
+	}
 	if ok {
 		data.HasRun = true
 		data.Run = active
@@ -188,6 +205,10 @@ func (a *API) uiRunStart(w http.ResponseWriter, r *http.Request) {
 	}
 	if profileID != 0 {
 		portal, err := a.App.RunPortal(r.Context(), body.PortalID, profileID)
+		if errors.Is(err, app.ErrPortalDisabled) {
+			redirectMsg(w, r, "/", "Lauf nicht gestartet: "+err.Error(), "error")
+			return
+		}
 		if err != nil {
 			redirectMsg(w, r, "/", "Suchprofil passt nicht: "+err.Error(), "error")
 			return

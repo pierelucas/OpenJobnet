@@ -32,6 +32,7 @@ func (a *API) uiMux() http.Handler {
 	mux.HandleFunc("GET /handover/{job_id}/ws", a.handoverWS)
 	mux.HandleFunc("POST /handover/{job_id}/continue", a.uiHandoverContinue)
 	mux.HandleFunc("GET /portals", a.portalsPage)
+	mux.HandleFunc("POST /portals/{id}/enabled", a.uiOnly(a.uiPortalEnabled))
 	mux.HandleFunc("POST /portals/{id}/login", a.uiOnly(a.uiLoginStart))
 	mux.HandleFunc("POST /portals/{id}/check", a.uiOnly(a.uiLoginCheck))
 	mux.HandleFunc("POST /portals/login/cancel", a.uiOnly(a.uiLoginCancel))

@@ -6,7 +6,7 @@
   <div class="Box-header"><h2 class="h5 mb-0">Verfügbare Adapter</h2></div>
   <table class="Table">
     <thead>
-      <tr><th>Portal</th><th>Suche</th><th>E-Mail</th><th>Anmeldung</th><th>Status</th></tr>
+      <tr><th>Portal</th><th>Suche</th><th>E-Mail</th><th>Anmeldung</th><th>Status</th><th></th></tr>
     </thead>
     <tbody>
       {{range .Data.Portals}}
@@ -16,6 +16,12 @@
         <td>{{if .can_email}}Ja{{else}}Nein{{end}}</td>
         <td>{{if .needs_login}}Ja, per Handover{{else}}Nein{{end}}</td>
         <td>{{if .enabled}}<span class="State State--open">aktiv</span>{{else}}<span class="Label">aus</span>{{end}}</td>
+        <td class="text-right">
+          <form method="post" action="/portals/{{.id}}/enabled" class="d-inline">
+            <input type="hidden" name="enabled" value="{{if .enabled}}0{{else}}1{{end}}">
+            <button class="btn btn-sm" type="submit">{{if .enabled}}Ausschalten{{else}}Einschalten{{end}}</button>
+          </form>
+        </td>
       </tr>
       {{end}}
     </tbody>
