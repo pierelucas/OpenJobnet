@@ -252,7 +252,21 @@ func (a *API) apiSearchProfiles(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, "profiles", err.Error())
 			return
 		}
-		writeJSON(w, http.StatusOK, list)
+		type profileOut struct {
+			ID       int64           `json:"id"`
+			PortalID string          `json:"portal_id"`
+			Name     string          `json:"name"`
+			Query    json.RawMessage `json:"query"`
+		}
+		out := make([]profileOut, 0, len(list))
+		for _, p := range list {
+			q := json.RawMessage(p.QueryJSON)
+			if !json.Valid(q) {
+				q = json.RawMessage("{}")
+			}
+			out = append(out, profileOut{p.ID, p.PortalID, p.Name, q})
+		}
+		writeJSON(w, http.StatusOK, out)
 		return
 	}
 	var in struct {

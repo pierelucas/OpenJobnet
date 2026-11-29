@@ -28,6 +28,23 @@ func TestSearchProfilesAndRunPortal(t *testing.T) {
 	if resp.StatusCode != http.StatusCreated || out.ID == 0 {
 		t.Fatalf("create = %d", resp.StatusCode)
 	}
+	g := bearerDo(t, http.MethodGet, srv.URL+"/api/search-profiles", "")
+	var list []struct {
+		ID       int64          `json:"id"`
+		PortalID string         `json:"portal_id"`
+		Query    map[string]any `json:"query"`
+	}
+	_ = json.NewDecoder(g.Body).Decode(&list)
+	g.Body.Close()
+	found := false
+	for _, p := range list {
+		if p.ID == out.ID && p.PortalID == "muehlenkreis" && p.Query["was"] == "Erzieher" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("GET /api/search-profiles = %+v", list)
+	}
 	for _, bad := range []string{
 		`{"portal_id":"nope","name":"x","query":{}}`,
 		`{"portal_id":"muehlenkreis","name":"","query":{}}`,
