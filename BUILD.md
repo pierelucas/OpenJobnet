@@ -232,5 +232,7 @@ Offen und bewusst nicht vorgetäuscht:
 
 - Camoufox ist in dieser Umgebung nicht installiert. Der Portal-Pfad ist mit Fakes und echten HTML-Ausschnitten getestet, aber nicht gegen einen echten Browser.
 - Die Kontaktdaten der Arbeitsagentur liegen hinter einer Sicherheitsabfrage. Ohne Mensch im Handover bleibt eine Stelle ohne Adresse in der API `needs_contact`.
-- Mühlenkreis: BA-Stellen (EURES) werden nicht über den EURES-Proxy angereichert und bleiben `needs_contact`; Entscheidung bei Juelz. Nutzungsbedingungen/robots siehe Review `runde3/PORTAL-ANALYSE.md`.
+- Mühlenkreis ist standardmäßig an; Risiko (Nutzungsbedingungen, robots) ist in ARCHITECTURE §6.2 als von Juelz akzeptiert festgehalten.
+- EURES-Kontaktweg für BA-Stellen (§6.4): eigene Komponente `internal/source/eures`, Schalter unter /portals, 10 s Abstand, 50 Anfragen am Tag, Backoff, Abbruch bei Sperre. Getestet mit anonymisierten Fixtures und Fake-Server; live nur die Struktur geprüft.
+- `portals.enabled` wird durchgesetzt (§4.1): API, UI, MCP und Worker.
 - Login-Handover gegen ein echtes Portal ist ungetestet (kein Camoufox, kein Portal mit Login angebunden).

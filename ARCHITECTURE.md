@@ -168,7 +168,9 @@ Keine freie Liste. Zeilen entstehen aus dem Code-Register beim Start, per Upsert
 | `can_search` | INTEGER | 0/1 |
 | `can_email` | INTEGER | 0/1 |
 | `needs_login` | INTEGER | 0/1: Provider implementiert `LoginProvider` (§6.3). Ein Captcha ist kein Login. |
-| `enabled` | INTEGER | 0/1, Nutzer schaltet ab |
+| `enabled` | INTEGER | 0/1. Neue Portale aus dem Register kommen mit 1 (an); der Nutzer schaltet unter /portals (nur UI-Sitzung). Ein Neustart schaltet nicht zurück. |
+
+Ausgeschaltet heißt (`app.ErrPortalDisabled`, API 409 `portal_disabled`): kein Laufstart (API, UI, MCP `search_run`), kein Fortsetzen (API, UI, MCP `queue_resume`), keine Anreicherung, kein Login-Handover und kein `PortalOpen` an den Browser-Worker. Der Runner pausiert einen laufenden Lauf mit Grund `portal_disabled`; das Ausschalten selbst pausiert den aktiven Lauf des Portals und beendet dessen Browser-Sitzung. Jeder Wechsel schreibt ein Ereignis `portal` (`entity_id` = rowid, `reason` = Portal-ID). Bereits eingereihte Bewerbungen werden weiter gesendet; sie hängen am Mailkonto, nicht am Portal.
 
 ### 4.2 `search_profiles`
 
@@ -214,7 +216,7 @@ Extrahierte Tatsache. Keine geratene Adresse. Kein `vorname.nachname@firma`.
 | `job_id` | INTEGER | FK `jobs.id` ON DELETE CASCADE |
 | `kind` | TEXT | `email`, `phone`, `person` |
 | `value` | TEXT | NOT NULL |
-| `source` | TEXT | `api` oder `page` |
+| `source` | TEXT | `api`, `page` oder `eures` (§6.4) |
 
 Mehrere Zeilen pro Stelle erlaubt. Die Bewerbungsadresse ist die `email`-Zeile, die der Enricher als Bewerbungskontakt markiert: zusätzliche Spalte `is_application` INTEGER NOT NULL DEFAULT 0. Höchstens eine `is_application=1` pro Stelle. Durchsetzen in der Transaktion, nicht nur in der UI.
 
@@ -392,7 +394,7 @@ Passwort nur in `secrets.json` unter `proxies.{id}`. Ein Proxy gehört zu Profil
 
 ### 4.13 `events`
 
-Append-only. Jeder Statuswechsel eine Zeile: `id`, `at`, `entity` (`job`, `application`, `run`, `portal_session`), `entity_id`, `from_status`, `to_status`, `reason`, `actor` (`user`, `agent`, `daemon`), `agent_session_id`. Kein Update, kein Delete außer beim Löschen der zugehörigen Bewerbung. Dedup-Zeilen bleiben auch dann.
+Append-only. Jeder Statuswechsel eine Zeile: `id`, `at`, `entity` (`job`, `application`, `run`, `portal_session`, `portal`), `entity_id`, `from_status`, `to_status`, `reason`, `actor` (`user`, `agent`, `daemon`), `agent_session_id`. Kein Update, kein Delete außer beim Löschen der zugehörigen Bewerbung. Dedup-Zeilen bleiben auch dann.
 
 ### 4.14 `portal_sessions`
 
@@ -447,6 +449,7 @@ drafted → cancelled
 running ↔ paused
 running → needs_human → running
 running → needs_login → running              # Anmeldung abgelaufen; Login-Handover setzt fort
+running → paused                             # auch: Portal ausgeschaltet (portal_disabled)
 running|paused|needs_human|needs_login → stopped
 ```
 
@@ -485,20 +488,27 @@ Suche: `GET https://rest.arbeitsagentur.de/jobboerse/jobsuche-service/pc/v6/jobs
 
 Anreicherung, Stufe 1: `GET https://rest.arbeitsagentur.de/jobboerse/jobsuche-service/pc/v4/jobdetails/{base64(refnr)}` (Standard-Base64, URL-escaped; andere Versionen dieses Pfads antworten 403). Das Detail hat kein Kontaktfeld; Adressen stehen höchstens im Freitext `stellenangebotsBeschreibung` und zählen nur mit Bewerbungskontext (Quelle `api`). Das JSON wird in `jobs.detail_json` gespeichert, `externeURL` ergänzt eine leere `external_url`.
 
-Anreicherung, Stufe 2: Liefert Stufe 1 keine Bewerbungsadresse und hat der Lauf ein Browser-Profil, öffnet der Worker `https://www.arbeitsagentur.de/jobsuche/jobdetail/{refnr}`, lehnt den Cookie-Hinweis ab (`button[data-testid="bahf-cookie-disclaimer-btn-ablehnen"]`) und liest den Block `#jobdetails-kontaktdaten-block` unter „Informationen zur Bewerbung“ (Quelle `page`). Die Arbeitsagentur zeigt die Kontaktdaten erst nach einer Sicherheitsabfrage (`#captchaForm`); das ist `needs_human` mit Grund `captcha` und startet den Handover. Eine Adresse zählt nur, wenn sie als Bewerbungskontakt steht. Sonst `needs_contact` oder, mit `external_url`, `portal`.
+Anreicherung, Stufe 1b: Liefert Stufe 1 keine Bewerbungsadresse, fragt die App den EURES-Kontaktweg (§6.4) mit der Referenznummer.
+
+Anreicherung, Stufe 2: Liefert auch Stufe 1b keine Bewerbungsadresse und hat der Lauf ein Browser-Profil, öffnet der Worker `https://www.arbeitsagentur.de/jobsuche/jobdetail/{refnr}`, lehnt den Cookie-Hinweis ab (`button[data-testid="bahf-cookie-disclaimer-btn-ablehnen"]`) und liest den Block `#jobdetails-kontaktdaten-block` unter „Informationen zur Bewerbung“ (Quelle `page`). Die Arbeitsagentur zeigt die Kontaktdaten erst nach einer Sicherheitsabfrage (`#captchaForm`); das ist `needs_human` mit Grund `captcha` und startet den Handover. Eine Adresse zählt nur, wenn sie als Bewerbungskontakt steht. Sonst `needs_contact` oder, mit `external_url`, `portal`.
 
 Captcha ist `ErrNeedsHuman`, kein OCR. Die Arbeitsagentur braucht keinen Login (`needs_login=0`); sie implementiert `LoginProvider` nicht.
 
 ### 6.2 Arbeit im Mühlenkreis
 
-ID `muehlenkreis`, JobZENTRALE des Jobcenters Minden-Lübbecke (Technik Jobnet.AG). Kein Login. Analyse und Rechtsbefunde: Review-Ordner `runde3/PORTAL-ANALYSE.md`; Juelz entscheidet über den Betrieb.
+ID `muehlenkreis`, JobZENTRALE des Jobcenters Minden-Lübbecke (Technik Jobnet.AG). Kein Login. Standardmäßig an (Entscheidung Juelz, 29.11.2026). Analyse: Review-Ordner `runde3/PORTAL-ANALYSE.md`.
+
+**Risiko, von Juelz am 29.11.2026 bewusst akzeptiert:**
+- Nutzungsbedingungen (`/api/v1/jobnews/settings?sid=mi`, Feld `jc_notes`, „Rechtliche Hinweise“): „Jede Form des Weiterverkaufs oder der technischen Weiternutzung in Datenbanksystemen des hier angebotenen Services oder der angebotenen Inhalte ist untersagt.“ SpamThatJob speichert Stellen in SQLite.
+- robots: Der Mühlenkreis-Host hat keine robots.txt. `https://job-server.net/robots.txt` (dieselbe Jobnet-Technik) sperrt `/jobnet/ang/showangex.php` und `/jobnet/jobview`; der Provider ruft `showangex.php` auf dem Mühlenkreis-Host ab.
+- Gegenmaßnahmen: Mindestabstand 2 s, höchstens 5 Seiten × 50 Treffer je Lauf, kein Jobnet-Proxy, Portal unter /portals abschaltbar.
 
 Suche: `GET https://www.arbeit-im-muehlenkreis.de/api/v1/jobnews/form_job_list` mit `sid=mi`, `jobnews_type=1`, `location_id` (aus `wo` über `api/v1/jobnews/location_query`, sonst `location_id` im Profil, sonst Kreis `1206NW31`), `radius`, `fulltext=1` und `q` (aus `was`), `mode=AND`, `qmode=2`, `page`, `per_page` (Voreinstellung 25, höchstens 50; höchstens 5 Seiten). Antwort `jobs` als Zeilen `[datum, id, titel, ort, firma, …]`, Gesamtzahl `amt`. Mindestabstand 2 s je Anfrage.
 
 Anreicherung: `GET /jobnet/ang/showangex.php?sid=mi&idang={id}` ist ein Rahmen; das iframe `sh_top` bestimmt die Art.
 - `page=top` (eigenes Inserat): HTML mit festen IDs. Adressen aus `#contact-email` im Arbeitgeber-Block zählen als Bewerbungsadresse nur, wenn `#job-content-text3` (Bewerbungsverfahren) eine Bewerbung per E-Mail nennt; sonst Kontakt ohne Bewerbungsflag. Der Block „Das Stellenangebot betreut“ und die Fußzeile (Jobcenter) werden verworfen. Adressen im Anzeigentext nach den gemeinsamen Regeln.
 - `jobshortview` (Fremdquelle, z. B. Indeed): nur der Original-Link → `external_url`, Kanal `portal`.
-- `europa.eu/eures` (Stelle der BA über EURES): nur die BA-Referenznummer in `detail_json`. Keine Kontakte über den EURES-Proxy, weil die BA dieselben Kontaktdaten hinter einer Sicherheitsabfrage hält; Stelle bleibt `needs_contact`.
+- `europa.eu/eures` (Stelle der BA über EURES): BA-Referenznummer in `detail_json`, EURES-ID und Referenz an die App. Kontakte holt der EURES-Kontaktweg (§6.4) direkt bei europa.eu, nie der Jobnet-Proxy `job-server.net/jobnet/jobview` aus dem Rahmen.
 Kein Browserweg (`DetailPage` leer).
 
 ### 6.3 Login-Portale
@@ -508,6 +518,23 @@ Optional: `LoginProvider { Login() LoginSpec }` mit `URL` (Login-Seite), `CheckU
 - Erkennung: HTTP-Provider geben `ErrLoginRequired` bei 401/403 oder Redirect auf ein Login-Präfix (`source.LoginExpiredHTTP`). Der Worker meldet `needs_human` mit Grund `login`, wenn ein Login-Präfix, ein Login-Marker oder ein Passwortfeld greift oder der Angemeldet-Marker fehlt; bei einem Login-Provider ist das `needs_login`, kein Captcha-Handover.
 - Login: nur aus der UI-Sitzung (`POST /portals/{id}/login`, `uiOnly`). Der Worker öffnet `URL` im Browser-Profil, der Daemon startet VNC (`/handover/0`, Grund `login`). Der Mensch meldet sich selbst an; der Worker füllt und klickt nichts. „Anmeldung fertig“ ruft `continue`: angemeldet → Sitzung `logged_in`, Browser zu, Fortsetzen (§5.4). Sonst bleibt der Handover offen. „Prüfen“ öffnet `CheckURL` ohne Handover.
 - Gespeichert wird nur der Zustand (§4.14). Zugangsdaten, Cookies und Seiteninhalt gehen nie in Datenbank, Log, API oder MCP.
+
+### 6.4 EURES-Kontaktweg für BA-Stellen
+
+Eigene Komponente `internal/source/eures`, in der App zwischen Stufe 1 (JSON) und Stufe 2 (Browser) aller BA-Stellen: Arbeitsagentur (`Detail.BARefnr`) und Mühlenkreis-EURES-Stellen (`Detail.EURESID`). Entscheidung Juelz 29.11.2026; Risiken in AUDIT.md (R3b-2).
+
+- Quelle: `GET https://europa.eu/eures/api/jv-searchengine/public/jv/id/{id}?requestLang=de`, direkt und ohne Proxy. `{id}` ist die EURES-ID aus dem Link oder Base64 (ohne Padding) von „{refnr} 1“. `https://europa.eu/robots.txt` sperrt `/eures` nicht und setzt `Crawl-delay: 10`.
+- Wirkung: EURES liefert die Ansprechperson (`jvProfiles.{lang}.personContacts[].communications.emails[].uri`), die die BA auf ihrer Detailseite erst nach einer Sicherheitsabfrage zeigt. Der Weg umgeht damit die Sicherheitsabfrage der BA; er löst kein Captcha.
+- Schalter: Einstellung `eures_contacts` (`0` aus, sonst an; Voreinstellung an). Nur die UI-Sitzung schaltet (`POST /portals/eures`, `PUT /api/eures`); lesen dürfen Bearer und MCP (`GET /api/eures`, `queue_status.eures`).
+- Grenzen:
+  - Mindestens 10 s zwischen zwei Anfragen, auch wenn weniger konfiguriert ist.
+  - Höchstens 50 Anfragen je Kalendertag. Der Zähler `eures_requests` liegt in `settings` und übersteht einen Neustart; gezählt wird jeder Versuch.
+  - Backoff bei 429, 5xx und 401 (EURES meldet sein Rate-Limit als 401): 1, 2, 4 … höchstens 60 min; ein größeres `Retry-After` hat Vorrang (Deckel 24 h). Keine Wiederholung derselben Anfrage.
+  - Abbruch bei 403, HTML statt JSON oder einem Captcha-Hinweis: Der Weg bleibt bis zum Neustart gesperrt und wird nicht umgangen.
+  - Ehrlicher User-Agent `SpamThatJob/0.1 (…)`. Keine Cookies, keine Tokens, kein Referer, kein Proxy.
+- Kontaktregel (unverändert, §6.1): Die Adresse einer Ansprechperson ist nur dann Bewerbungsadresse, wenn `applicationInstructions` eine Bewerbung per E-Mail nennt. Sonst ist sie Kontakt ohne Bewerbungsflag. Adressen in Hinweisen und Beschreibung zählen nach den gemeinsamen Regeln. Höchstens eine Bewerbungsadresse.
+- Daten: Gespeichert werden nur E-Mail-Kontakte (`contacts.source = eures`). Kein EURES-JSON, keine Namen, keine Telefonnummern. Im Log stehen nur Fehlerklassen (`eures_blocked`, `eures_daily_limit` …).
+- Fehler, Grenze, Sperre oder ausgeschaltet: Die Anreicherung läuft weiter mit Stufe 2 oder `needs_contact`.
 
 ## 7. Mail
 
@@ -752,6 +779,9 @@ JSON, UTF-8. Fehlerkörper: `{"error":"code","message":"..."}`. Authentifizierun
 | `POST` | `/api/portals/{id}/login` | nur UI-Sitzung: Login-Handover starten (`browser_profile_id`) |
 | `POST` | `/api/portals/{id}/sessions/{profile}/check` | nur UI-Sitzung: Anmeldung prüfen |
 | `GET`, `POST` | `/api/search-profiles` | Suchprofile; `query` wird vom Provider geprüft |
+| `PUT` | `/api/portals/{id}` | nur UI-Sitzung: `{"enabled": bool}` (§4.1) |
+| `GET` | `/api/eures` | Zustand des EURES-Kontaktwegs (§6.4) |
+| `PUT` | `/api/eures` | nur UI-Sitzung: `{"enabled": bool}` |
 | `GET` | `/api/jobs` | Filter `status`, `q`, `portal_id` |
 | `GET` | `/api/jobs/{id}` | Stelle, Kontakte, letzte Bewerbung |
 | `POST` | `/api/runs` | Start. Körper: `portal_id`, `search_profile_id`, `mode`, optional `smtp_account_id`, `browser_profile_id` |
@@ -810,7 +840,7 @@ Linux: `/proc/stat`, `/proc/meminfo`, `statfs` der Datenwurzel, `/proc/{pid}/sta
 Werkzeuge sind dünne Hüllen über denselben Funktionen wie die HTTP-Handler. Geschäftslogik im MCP-Adapter ist ein Fehler. Initialize-Anweisung, wörtlich:
 
 ```
-Du bedienst SpamThatJob. Bewirb nur Stellen mit veröffentlichter Bewerbungsadresse oder über den Portal-Handover. Rate keine Adressen. Hebe kein Tageslimit an. Lies keine Zugangsdaten. Löse kein Captcha. Wenn der Status needs_human ist, nenne dem Nutzer den Pfad /handover/{id} und warte. Wenn der Status needs_login ist oder queue_status login_required meldet, bitte den Nutzer, sich unter /portals selbst anzumelden, und warte; melde dich nie selbst an und frage nie nach Zugangsdaten. Full Auto kannst du nicht starten.
+Du bedienst SpamThatJob. Bewirb nur Stellen mit veröffentlichter Bewerbungsadresse oder über den Portal-Handover. Rate keine Adressen. Hebe kein Tageslimit an. Lies keine Zugangsdaten. Löse kein Captcha. Wenn der Status needs_human ist, nenne dem Nutzer den Pfad /handover/{id} und warte. Wenn der Status needs_login ist oder queue_status login_required meldet, bitte den Nutzer, sich unter /portals selbst anzumelden, und warte; melde dich nie selbst an und frage nie nach Zugangsdaten. Meldet ein Werkzeug portal_disabled, ist das Portal unter /portals ausgeschaltet; nur der Nutzer schaltet es ein. Full Auto kannst du nicht starten.
 ```
 
 | Werkzeug | Wirkung |
