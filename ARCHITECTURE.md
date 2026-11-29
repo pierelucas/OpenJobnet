@@ -170,7 +170,7 @@ Keine freie Liste. Zeilen entstehen aus dem Code-Register beim Start, per Upsert
 | `needs_login` | INTEGER | 0/1: Provider implementiert `LoginProvider` (§6.3). Ein Captcha ist kein Login. |
 | `enabled` | INTEGER | 0/1. Neue Portale aus dem Register kommen mit 1 (an); der Nutzer schaltet unter /portals (nur UI-Sitzung). Ein Neustart schaltet nicht zurück. |
 
-Ausgeschaltet heißt (`app.ErrPortalDisabled`, API 409 `portal_disabled`): kein Laufstart (API, UI, MCP `search_run`), kein Fortsetzen (API, UI, MCP `queue_resume`), keine Anreicherung, kein Login-Handover und kein `PortalOpen` an den Browser-Worker. Der Runner pausiert einen laufenden Lauf mit Grund `portal_disabled`; das Ausschalten selbst pausiert den aktiven Lauf des Portals und beendet dessen Browser-Sitzung. Jeder Wechsel schreibt ein Ereignis `portal` (`entity_id` = rowid, `reason` = Portal-ID). Bereits eingereihte Bewerbungen werden weiter gesendet; sie hängen am Mailkonto, nicht am Portal.
+Ausgeschaltet heißt (`app.ErrPortalDisabled`, API 409 `portal_disabled`): kein Laufstart (API, UI, MCP `search_run`), kein Fortsetzen (API, UI, MCP `queue_resume`), keine Anreicherung, kein Login-Handover und kein `PortalOpen` an den Browser-Worker. Der Runner pausiert einen laufenden Lauf mit Grund `portal_disabled`; das Ausschalten selbst pausiert den aktiven Lauf des Portals und beendet dessen Browser-Sitzung. Jeder Wechsel schreibt ein Ereignis `portal` (`entity_id` = rowid, `reason` = Portal-ID). **Bereits eingereihte Bewerbungen (`queued`) werden weiter gesendet, auch wenn ihr Portal ausgeschaltet wird; sie hängen am Mailkonto, nicht am Portal (Entscheidung Juelz, 29.11.2026).** Wer das nicht will, bricht sie unter Bewerbungen ab.
 
 ### 4.2 `search_profiles`
 
