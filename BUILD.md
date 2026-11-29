@@ -222,7 +222,7 @@ Gebaut und mit `go test ./...`, `pytest worker` sowie einem Lauf gegen den echte
 - Browser-Profile und Proxies: Formulare auf `/browser` mit Anlegen, Bearbeiten, Löschen (Dialog) und Feldfehlern; JSON-CRUD `/api/profiles`, `/api/proxies`, `/api/proxies/{id}/secret`, `POST /api/browser/reset` je Profil. Proxy-Passwort nur in `secrets.json`, nie in Antworten, Seiten oder Logs.
 - Portale laufen über `internal/source`: `Provider` (Suche, Detail, Kontakt-Extraktion) und `Registry`. Arbeitsagentur ist die erste Implementierung.
 
-Abweichung von ARCHITECTURE §6.1: `pc/v5/jobs` antwortet seit 2026 mit 403. Die Suche nutzt `pc/v6/jobs` (Felder `ergebnisliste`, `referenznummer`, `stellenangebotsTitel`, `firma`, `stellenlokationen`), das Detail `pc/v4/jobdetails/{base64(refnr)}`. Der v5-Parser bleibt als Rückfall. §6.1 ist noch nicht angepasst.
+ARCHITECTURE §6.1 beschreibt jetzt die v6-Suche und das v4-Detail; `pc/v5/jobs` antwortet seit 2026 mit 403, der v5-Parser bleibt als Rückfall.
 
 Offen und bewusst nicht vorgetäuscht:
 
