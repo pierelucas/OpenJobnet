@@ -1,26 +1,179 @@
 {{define "content"}}
+{{$d := .Data}}
 <div class="Pagehead">
   <h1 class="Pagehead-title">Browser</h1>
 </div>
+<p class="color-fg-muted mb-3">Ein Profil trägt Locale, Zeitzone, Proxy und Mausglättung. Der Browser öffnet damit die Detailseite der Stelle, wenn die Portal-API keine Bewerbungsadresse enthält. Der Fingerabdruck wird nicht pro Auftrag gedreht.</p>
+
 <div class="Box mb-3">
   <div class="Box-header"><h2 class="h5 mb-0">Profile</h2></div>
+  {{if $d.Profiles}}
+  <table class="Table">
+    <thead><tr><th>Name</th><th>Locale</th><th>Zeitzone</th><th>Proxy</th><th>Mausglättung</th><th><span class="sr-only">Aktionen</span></th></tr></thead>
+    <tbody>
+      {{range $d.Profiles}}
+      <tr>
+        <td>{{.Name}}{{if .Busy}} <span class="Label Label--attention">in Benutzung</span>{{end}}</td>
+        <td><code>{{.Locale}}</code></td>
+        <td>{{.Timezone}}</td>
+        <td>{{if .ProxyName}}{{.ProxyName}}{{else}}<span class="color-fg-muted">direkt</span>{{end}}</td>
+        <td>{{if .Humanize}}an{{else}}aus{{end}}</td>
+        <td class="text-right">
+          <a class="btn btn-sm" href="/browser?edit_profile={{.ID}}#profile-form">Bearbeiten</a>
+          <details class="d-inline-block">
+            <summary class="btn btn-sm btn-danger">Löschen</summary>
+            <form method="post" action="/browser/profiles/{{.ID}}/delete" class="mt-1">
+              <span class="note">Profil „{{.Name}}“ und sein Verzeichnis löschen?</span>
+              <button class="btn btn-sm btn-danger" type="submit">Ja, löschen</button>
+            </form>
+          </details>
+        </td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+  {{else}}
   <div class="blankslate">
     {{icon "browser"}}
     <h2 class="blankslate-heading">Kein Profil</h2>
-    <p>Ein Profil trägt Locale, Zeitzone, Proxy und Mausglättung. Der Fingerabdruck wird nicht pro Auftrag gedreht.</p>
+    <p>Ohne Profil liest SpamThatJob nur die Portal-API. Stellen ohne Adresse dort bleiben auf <code>needs_contact</code>.</p>
+  </div>
+  {{end}}
+</div>
+
+<div class="Box mb-3" id="profile-form">
+  <div class="Box-header"><h2 class="h5 mb-0">{{if $d.Profile.ID}}Profil bearbeiten{{else}}Profil anlegen{{end}}</h2></div>
+  <div class="Box-body">
+    <form method="post" action="/browser/profiles{{if $d.Profile.ID}}/{{$d.Profile.ID}}{{end}}">
+      {{with $d.Profile}}
+      <div class="form-group{{if index .Errors "name"}} errored{{end}}">
+        <label class="form-label" for="p-name">Name</label>
+        <input class="form-control input-block" id="p-name" name="name" value="{{.Name}}" required maxlength="100"{{if index .Errors "name"}} aria-invalid="true" aria-describedby="p-name-err"{{end}}>
+        {{with index .Errors "name"}}<p class="note error" id="p-name-err">{{.}}</p>{{end}}
+      </div>
+      <div class="form-group{{if index .Errors "locale"}} errored{{end}}">
+        <label class="form-label" for="p-locale">Locale</label>
+        <input class="form-control input-block" id="p-locale" name="locale" value="{{.Locale}}" required pattern="[a-z]{2,3}(-[A-Z]{2})?" placeholder="de-DE" aria-describedby="p-locale-note{{if index .Errors "locale"}} p-locale-err{{end}}"{{if index .Errors "locale"}} aria-invalid="true"{{end}}>
+        <p class="note" id="p-locale-note">Sprache und Land, z. B. <code>de-DE</code>.</p>
+        {{with index .Errors "locale"}}<p class="note error" id="p-locale-err">{{.}}</p>{{end}}
+      </div>
+      <div class="form-group{{if index .Errors "timezone"}} errored{{end}}">
+        <label class="form-label" for="p-tz">Zeitzone</label>
+        <input class="form-control input-block" id="p-tz" name="timezone" value="{{.Timezone}}" required list="tz-list" placeholder="Europe/Berlin"{{if index .Errors "timezone"}} aria-invalid="true" aria-describedby="p-tz-err"{{end}}>
+        <datalist id="tz-list">{{range $d.Zones}}<option value="{{.}}">{{end}}</datalist>
+        {{with index .Errors "timezone"}}<p class="note error" id="p-tz-err">{{.}}</p>{{end}}
+      </div>
+      {{$sel := .ProxyID}}
+      <div class="form-group{{if index .Errors "proxy_id"}} errored{{end}}">
+        <label class="form-label" for="p-proxy">Proxy</label>
+        <select class="form-control input-block" id="p-proxy" name="proxy_id"{{if index .Errors "proxy_id"}} aria-invalid="true" aria-describedby="p-proxy-err"{{end}}>
+          <option value="0">— direkt, ohne Proxy —</option>
+          {{range $d.Proxies}}<option value="{{.ID}}"{{if eq .ID $sel}} selected{{end}}>{{.Name}} ({{.Server}})</option>{{end}}
+        </select>
+        {{with index .Errors "proxy_id"}}<p class="note error" id="p-proxy-err">{{.}}</p>{{end}}
+      </div>
+      <div class="form-checkbox">
+        <label><input type="checkbox" name="humanize" value="1"{{if .Humanize}} checked{{end}}> Mausbewegungen glätten (humanize)</label>
+      </div>
+      <button class="btn btn-primary" type="submit">{{if .ID}}Änderungen speichern{{else}}Profil anlegen{{end}}</button>
+      {{if .ID}}<a class="btn ml-2" href="/browser">Abbrechen</a>{{end}}
+      {{end}}
+    </form>
   </div>
 </div>
-<div class="Box">
-  <div class="Box-header"><h2 class="h5 mb-0">Browserdaten</h2></div>
+
+<div class="Box mb-3">
+  <div class="Box-header"><h2 class="h5 mb-0">Proxies</h2></div>
+  {{if $d.Proxies}}
+  <table class="Table">
+    <thead><tr><th>Name</th><th>Server</th><th>Benutzer</th><th>Passwort</th><th><span class="sr-only">Aktionen</span></th></tr></thead>
+    <tbody>
+      {{range $d.Proxies}}
+      <tr>
+        <td>{{.Name}}</td>
+        <td><code>{{.Server}}</code></td>
+        <td>{{if .Username}}{{.Username}}{{else}}<span class="color-fg-muted">—</span>{{end}}</td>
+        <td>{{if .HasPassword}}gesetzt{{else}}<span class="color-fg-muted">keins</span>{{end}}</td>
+        <td class="text-right">
+          <a class="btn btn-sm" href="/browser?edit_proxy={{.ID}}#proxy-form">Bearbeiten</a>
+          <details class="d-inline-block">
+            <summary class="btn btn-sm btn-danger">Löschen</summary>
+            <form method="post" action="/browser/proxies/{{.ID}}/delete" class="mt-1">
+              <span class="note">Proxy „{{.Name}}“ löschen?</span>
+              <button class="btn btn-sm btn-danger" type="submit">Ja, löschen</button>
+            </form>
+          </details>
+        </td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+  {{else}}
+  <div class="Box-body color-fg-muted">Kein Proxy. Profile verbinden sich dann direkt.</div>
+  {{end}}
+</div>
+
+<div class="Box mb-3" id="proxy-form">
+  <div class="Box-header"><h2 class="h5 mb-0">{{if $d.Proxy.ID}}Proxy bearbeiten{{else}}Proxy anlegen{{end}}</h2></div>
   <div class="Box-body">
-    <p class="color-fg-muted">Löschen entfernt nur das Profil. Bewerbungen, PDFs, Konten und die Doppelsperre bleiben.</p>
+    <form method="post" action="/browser/proxies{{if $d.Proxy.ID}}/{{$d.Proxy.ID}}{{end}}">
+      {{with $d.Proxy}}
+      <div class="form-group{{if index .Errors "name"}} errored{{end}}">
+        <label class="form-label" for="x-name">Name</label>
+        <input class="form-control input-block" id="x-name" name="name" value="{{.Name}}" required maxlength="100"{{if index .Errors "name"}} aria-invalid="true" aria-describedby="x-name-err"{{end}}>
+        {{with index .Errors "name"}}<p class="note error" id="x-name-err">{{.}}</p>{{end}}
+      </div>
+      <div class="form-group{{if index .Errors "server"}} errored{{end}}">
+        <label class="form-label" for="x-server">Server</label>
+        <input class="form-control input-block" id="x-server" name="server" value="{{.Server}}" required maxlength="300" pattern="(http|https|socks5)://[^/@\s]+:[0-9]{1,5}/?" placeholder="socks5://proxy.example:1080" aria-describedby="x-server-note{{if index .Errors "server"}} x-server-err{{end}}"{{if index .Errors "server"}} aria-invalid="true"{{end}}>
+        <p class="note" id="x-server-note"><code>http</code>, <code>https</code> oder <code>socks5</code>, mit Port, ohne Zugangsdaten.</p>
+        {{with index .Errors "server"}}<p class="note error" id="x-server-err">{{.}}</p>{{end}}
+      </div>
+      <div class="form-group{{if index .Errors "username"}} errored{{end}}">
+        <label class="form-label" for="x-user">Benutzer (optional)</label>
+        <input class="form-control input-block" id="x-user" name="username" value="{{.Username}}" maxlength="200" autocomplete="off"{{if index .Errors "username"}} aria-invalid="true" aria-describedby="x-user-err"{{end}}>
+        {{with index .Errors "username"}}<p class="note error" id="x-user-err">{{.}}</p>{{end}}
+      </div>
+      <div class="form-group{{if index .Errors "password"}} errored{{end}}">
+        <label class="form-label" for="x-pass">Passwort (optional)</label>
+        <input class="form-control input-block" id="x-pass" name="password" type="password" value="" maxlength="500" autocomplete="new-password" aria-describedby="x-pass-note{{if index .Errors "password"}} x-pass-err{{end}}"{{if index .Errors "password"}} aria-invalid="true"{{end}}>
+        <p class="note" id="x-pass-note">Wird nur in <code>secrets.json</code> gespeichert und nie wieder angezeigt.{{if .ID}} Leer lassen, um das gespeicherte Passwort zu behalten.{{end}}</p>
+        {{with index .Errors "password"}}<p class="note error" id="x-pass-err">{{.}}</p>{{end}}
+      </div>
+      {{if and .ID .HasPassword}}
+      <div class="form-checkbox">
+        <label><input type="checkbox" name="clear_password" value="1"> Gespeichertes Passwort entfernen</label>
+      </div>
+      {{end}}
+      <button class="btn btn-primary" type="submit">{{if .ID}}Änderungen speichern{{else}}Proxy anlegen{{end}}</button>
+      {{if .ID}}<a class="btn ml-2" href="/browser">Abbrechen</a>{{end}}
+      {{end}}
+    </form>
+  </div>
+</div>
+
+<div class="Box">
+  <div class="Box-header"><h2 class="h5 mb-0">Browserdaten löschen</h2></div>
+  <div class="Box-body">
+    <p class="color-fg-muted">Löscht Cookies und Logins eines Profils und beendet eine offene Sitzung. Bewerbungen, PDFs, Konten und die Doppelsperre bleiben.</p>
+    {{if $d.Profiles}}
     <form method="post" action="/browser/reset">
       <div class="form-group">
-        <label class="form-label" for="confirm">Zur Bestätigung <code>PROFIL LOESCHEN</code> eingeben</label>
-        <input class="form-control input-block" id="confirm" name="confirm" autocomplete="off">
+        <label class="form-label" for="reset-profile">Profil</label>
+        <select class="form-control input-block" id="reset-profile" name="profile_id">
+          {{range $d.Profiles}}<option value="{{.ID}}"{{if eq .ID $d.ResetID}} selected{{end}}>{{.Name}}</option>{{end}}
+        </select>
+      </div>
+      <div class="form-group{{if index $d.ResetErrors "confirm"}} errored{{end}}">
+        <label class="form-label" for="confirm">Zur Bestätigung <code>{{$d.Confirm}}</code> eingeben</label>
+        <input class="form-control input-block" id="confirm" name="confirm" autocomplete="off" required pattern="{{$d.Confirm}}"{{if index $d.ResetErrors "confirm"}} aria-invalid="true" aria-describedby="confirm-err"{{end}}>
+        {{with index $d.ResetErrors "confirm"}}<p class="note error" id="confirm-err">{{.}}</p>{{end}}
       </div>
       <button class="btn btn-danger" type="submit">Browserdaten löschen</button>
     </form>
+    {{else}}
+    <p class="color-fg-muted mb-0">Noch kein Profil vorhanden.</p>
+    {{end}}
   </div>
 </div>
 {{end}}

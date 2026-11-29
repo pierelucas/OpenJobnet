@@ -47,7 +47,13 @@ func (a *API) uiMux() http.Handler {
 	mux.HandleFunc("POST /documents/rules", a.rulesCreate)
 	mux.HandleFunc("POST /documents/rules/{id}/delete", a.rulesDelete)
 	mux.HandleFunc("GET /browser", a.browserPage)
-	mux.HandleFunc("POST /browser/reset", a.browserReset)
+	mux.HandleFunc("POST /browser/profiles", a.uiProfileSave)
+	mux.HandleFunc("POST /browser/profiles/{id}", a.uiProfileSave)
+	mux.HandleFunc("POST /browser/profiles/{id}/delete", a.uiProfileDelete)
+	mux.HandleFunc("POST /browser/proxies", a.uiProxySave)
+	mux.HandleFunc("POST /browser/proxies/{id}", a.uiProxySave)
+	mux.HandleFunc("POST /browser/proxies/{id}/delete", a.uiProxyDelete)
+	mux.HandleFunc("POST /browser/reset", a.uiBrowserReset)
 	mux.HandleFunc("GET /accounts", a.accountsPage)
 	mux.HandleFunc("POST /accounts", a.accountsCreate)
 	mux.HandleFunc("POST /accounts/{id}/delete", a.accountsDelete)
@@ -347,22 +353,6 @@ func (a *API) rulesDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	redirectMsg(w, r, "/documents/rules", "Regel gelöscht.", "success")
-}
-
-func (a *API) browserPage(w http.ResponseWriter, r *http.Request) {
-	_ = uiRender(w, "browser", a.basePage(r, "Browser", "browser"))
-}
-
-func (a *API) browserReset(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "bad form", http.StatusBadRequest)
-		return
-	}
-	if r.FormValue("confirm") != "PROFIL LOESCHEN" {
-		redirectMsg(w, r, "/browser", "Bestätigung fehlt.", "error")
-		return
-	}
-	redirectMsg(w, r, "/browser", "Noch kein Profil vorhanden.", "error")
 }
 
 type accountsData struct {

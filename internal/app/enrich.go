@@ -331,6 +331,12 @@ func (a *App) ReleasePortalForRun(ctx context.Context, runID int64) {
 	}
 }
 
+// PortalProfile liefert das Browser-Profil der offenen Sitzung oder 0.
+func (a *App) PortalProfile() int64 {
+	_, _, profile, _, _, _, _ := a.portal.current()
+	return profile
+}
+
 // PortalHolder liefert die Stelle, die gerade den Browser hält, oder 0.
 func (a *App) PortalHolder() int64 {
 	held, _, _, _, _, _, _ := a.portal.current()
