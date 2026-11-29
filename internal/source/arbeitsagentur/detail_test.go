@@ -96,6 +96,10 @@ func TestEnrichUsesBase64DetailPath(t *testing.T) {
 	if path != "/MTAwMDAtMTIwODMxNzExNi1T" {
 		t.Fatalf("path = %q", path)
 	}
+	// BA-Referenz für den EURES-Kontaktweg (§6.4).
+	if d.BARefnr == "" {
+		t.Fatal("BARefnr fehlt")
+	}
 	if got := d.ApplicationEmail(); got != "karriere@firma.example" {
 		t.Fatalf("application email = %q, contacts %+v", got, d.Contacts)
 	}

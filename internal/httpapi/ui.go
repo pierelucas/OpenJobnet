@@ -32,6 +32,7 @@ func (a *API) uiMux() http.Handler {
 	mux.HandleFunc("GET /handover/{job_id}/ws", a.handoverWS)
 	mux.HandleFunc("POST /handover/{job_id}/continue", a.uiHandoverContinue)
 	mux.HandleFunc("GET /portals", a.portalsPage)
+	mux.HandleFunc("POST /portals/eures", a.uiOnly(a.uiEURES))
 	mux.HandleFunc("POST /portals/{id}/enabled", a.uiOnly(a.uiPortalEnabled))
 	mux.HandleFunc("POST /portals/{id}/login", a.uiOnly(a.uiLoginStart))
 	mux.HandleFunc("POST /portals/{id}/check", a.uiOnly(a.uiLoginCheck))
@@ -111,6 +112,7 @@ type portalsData struct {
 	Login    app.LoginStatus
 	Profiles []store.BrowserProfile
 	Names    map[string]string
+	EURES    app.EURESStatus
 }
 
 func (a *API) portalsPage(w http.ResponseWriter, r *http.Request) {
@@ -131,6 +133,7 @@ func (a *API) portalsPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data.Profiles, _ = a.App.Store.BrowserProfiles(r.Context())
+	data.EURES = a.App.EURESState(r.Context())
 	p.Data = data
 	_ = uiRender(w, "portals", p)
 }

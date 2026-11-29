@@ -140,6 +140,8 @@ func (a *App) EnrichJobs(ctx context.Context, ids []int64, opt EnrichOptions) []
 // EnrichJob ist der Weg aus §6.1 und §5.1:
 //
 //  1. JSON-Detail des Providers, Adressen aus dem Text (`source=api`).
+//     1b. BA-Stelle ohne Bewerbungsadresse: EURES-Kontaktweg, wenn an
+//     (`source=eures`, §6.4).
 //  2. Keine Bewerbungsadresse, aber Browser-Profil: Worker öffnet die
 //     Detailseite. Sicherheitsabfrage oder Login → Stelle und Lauf
 //     `needs_human`, Handover startet. Sonst Kandidaten lesen (`source=page`).
@@ -179,6 +181,12 @@ func (a *App) EnrichJob(ctx context.Context, jobID int64, opt EnrichOptions) (En
 	}
 
 	email, _ := a.Store.ApplicationEmail(ctx, jobID)
+	// BA-Stelle ohne Bewerbungsadresse im JSON: EURES-Kontaktweg (§6.4),
+	// vor dem Browserweg mit Sicherheitsabfrage.
+	if email == "" && derr == nil && (detail.BARefnr != "" || detail.EURESID != "") {
+		a.enrichViaEURES(ctx, jobID, detail)
+		email, _ = a.Store.ApplicationEmail(ctx, jobID)
+	}
 	spec := prov.DetailPage(job)
 	if email == "" && spec.URL != "" && opt.BrowserProfileID != 0 && a.Browser != nil {
 		done, bres, err := a.enrichViaBrowser(ctx, job, prov, spec, opt, actor)

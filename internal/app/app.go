@@ -42,6 +42,8 @@ type App struct {
 	Browser PortalBrowser
 	// Handover vermittelt VNC. Nil oder Headless heißt: kein Handover.
 	Handover Handover
+	// EURES ist der Kontaktweg für BA-Stellen (§6.4). Nil heißt: aus.
+	EURES    EURESPath
 	Headless bool
 	Log      *log.Logger
 

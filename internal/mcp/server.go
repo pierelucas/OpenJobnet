@@ -135,6 +135,10 @@ type queueStatusOut struct {
 	LoginPath     string     `json:"login_path,omitempty"`
 	WaitingJobs   int        `json:"jobs_waiting_for_login,omitempty"`
 	WaitingRuns   int        `json:"runs_waiting_for_login,omitempty"`
+	// PortalsDisabled: ausgeschaltete Portale; nur der Nutzer schaltet ein.
+	PortalsDisabled []string `json:"portals_disabled,omitempty"`
+	// EURES: Zustand des Kontaktwegs für BA-Stellen (§6.4), ohne Stellendaten.
+	EURES *app.EURESStatus `json:"eures,omitempty"`
 }
 
 type loginOut struct {
@@ -239,6 +243,17 @@ func (s *Server) register() {
 				}
 			}
 			out.CanSend, _ = s.App.AgentMaySend(ctx)
+			if list, err := s.App.PortalList(ctx); err == nil {
+				for _, p := range list {
+					if on, _ := p["enabled"].(bool); !on {
+						id, _ := p["id"].(string)
+						out.PortalsDisabled = append(out.PortalsDisabled, id)
+					}
+				}
+			}
+			if st := s.App.EURESState(ctx); st.Available {
+				out.EURES = &st
+			}
 			if ls, err := s.App.LoginStatus(ctx); err == nil {
 				for _, ps := range ls.Sessions {
 					if ps.State == "expired" {

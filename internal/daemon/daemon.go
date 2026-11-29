@@ -25,6 +25,7 @@ import (
 	"github.com/pierelucas/SpamThatJob/internal/secret"
 	"github.com/pierelucas/SpamThatJob/internal/source"
 	"github.com/pierelucas/SpamThatJob/internal/source/arbeitsagentur"
+	"github.com/pierelucas/SpamThatJob/internal/source/eures"
 	"github.com/pierelucas/SpamThatJob/internal/source/muehlenkreis"
 	"github.com/pierelucas/SpamThatJob/internal/store"
 	"github.com/pierelucas/SpamThatJob/worker"
@@ -140,8 +141,10 @@ func (d *Daemon) Run(ctx context.Context) error {
 		Sources:     sources,
 		Browser:     d.worker,
 		Handover:    handoverManager,
-		Headless:    d.Headless,
-		Log:         log.Default(),
+		// EURES-Kontaktweg für BA-Stellen (§6.4); schaltbar unter /portals.
+		EURES:    eures.New(st),
+		Headless: d.Headless,
+		Log:      log.Default(),
 	}
 
 	d.queue = queue.New(st, secretsPath, nil)

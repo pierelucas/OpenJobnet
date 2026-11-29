@@ -319,8 +319,8 @@ type detailJSON struct {
 }
 
 // Enrich holt den Rahmen und je nach Art das Inserat oder den Original-Link.
-// EURES-Stellen (BA) werden nicht über den Proxy ausgelesen: die BA schützt
-// deren Kontaktdaten mit einer Sicherheitsabfrage (siehe PORTAL-ANALYSE).
+// EURES-Stellen (BA) werden nicht über den Jobnet-Proxy ausgelesen; der
+// Provider gibt nur BA-Referenz und EURES-ID weiter (§6.2, §6.4).
 func (a *Adapter) Enrich(ctx context.Context, job store.Job) (source.Detail, error) {
 	if _, err := strconv.ParseInt(job.ExternalID, 10, 64); err != nil {
 		return source.Detail{}, fmt.Errorf("muehlenkreis: ungültige ID %q", job.ExternalID)
@@ -334,7 +334,13 @@ func (a *Adapter) Enrich(ctx context.Context, job store.Job) (source.Detail, err
 	meta := detailJSON{Kind: kind}
 	switch kind {
 	case kindEURES:
+		// Kontakte holt der EURES-Kontaktweg der App (§6.4), nicht der
+		// Jobnet-Proxy aus dem Rahmen.
 		meta.BARefnr = baRefnr(src)
+		d.BARefnr = meta.BARefnr
+		if m := euresIDRe.FindStringSubmatch(src); m != nil {
+			d.EURESID = m[1]
+		}
 	case kindShortview:
 		body, err := a.get(ctx, "/jobnet/jobshortview/"+job.ExternalID, url.Values{"sid": {SID}, "no_header_sv": {""}, "notespec": {"0"}}, "text/html")
 		if err != nil {

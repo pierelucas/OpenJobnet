@@ -257,7 +257,11 @@ func (a *Adapter) Enrich(ctx context.Context, job store.Job) (source.Detail, err
 	if err != nil {
 		return source.Detail{}, err
 	}
-	return parseDetail(body)
+	d, err := parseDetail(body)
+	if err == nil && d.BARefnr == "" {
+		d.BARefnr = job.ExternalID
+	}
+	return d, err
 }
 
 func parseDetail(body []byte) (source.Detail, error) {
@@ -279,6 +283,7 @@ func parseDetail(body []byte) (source.Detail, error) {
 	}
 	if ref != "" {
 		out.URL = DetailPageBaseURL + url.PathEscape(ref)
+		out.BARefnr = ref
 	}
 	return out, nil
 }

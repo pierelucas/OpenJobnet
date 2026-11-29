@@ -28,6 +28,27 @@
   </table>
 </div>
 
+<div class="Box mb-4" id="eures">
+  <div class="Box-header d-flex flex-items-center">
+    <h2 class="h5 mb-0 flex-auto">EURES-Kontaktweg für BA-Stellen</h2>
+    {{if .Data.EURES.Available}}
+    <form method="post" action="/portals/eures" class="d-inline">
+      <input type="hidden" name="enabled" value="{{if .Data.EURES.Enabled}}0{{else}}1{{end}}">
+      <button class="btn btn-sm" type="submit">{{if .Data.EURES.Enabled}}Ausschalten{{else}}Einschalten{{end}}</button>
+    </form>
+    {{end}}
+  </div>
+  <div class="Box-body">
+    <p class="stj-muted mb-2">Fehlt einer Stelle der Arbeitsagentur die Bewerbungsadresse, fragt SpamThatJob die öffentliche EURES-API (europa.eu) nach der Ansprechperson. Das umgeht die Sicherheitsabfrage der Arbeitsagentur. Höchstens eine Anfrage je 10 s und {{.Data.EURES.DailyLimit}} am Tag; bei Sperre oder Captcha hört der Weg auf. Die Adresse gilt nur als Bewerbungsadresse, wenn die Stelle eine Bewerbung per E-Mail nennt.</p>
+    {{if not .Data.EURES.Available}}<span class="Label">nicht verfügbar</span>
+    {{else if .Data.EURES.Blocked}}<span class="Label Label--danger">gesperrt ({{.Data.EURES.BlockReason}}), bis zum Neustart aus</span>
+    {{else if not .Data.EURES.Enabled}}<span class="Label">aus</span>
+    {{else}}<span class="Label Label--success">an</span>{{end}}
+    {{if .Data.EURES.Available}}<span class="ml-2">Heute {{.Data.EURES.RequestsToday}} von {{.Data.EURES.DailyLimit}} Anfragen.</span>
+    {{if not .Data.EURES.BackoffUntil.IsZero}}<span class="ml-2">Pause bis {{.Data.EURES.BackoffUntil.Format "15:04"}} (EURES bremst).</span>{{end}}{{end}}
+  </div>
+</div>
+
 <div class="Box" id="anmeldung">
   <div class="Box-header"><h2 class="h5 mb-0">Anmeldungen je Browser-Profil</h2></div>
   {{if .Data.Login.Sessions}}

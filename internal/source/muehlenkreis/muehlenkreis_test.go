@@ -225,6 +225,9 @@ func TestEnrichShortviewAndEURES(t *testing.T) {
 	if d.ExternalURL != "" || len(d.Contacts) != 0 || !strings.Contains(d.RawJSON, `"ba_refnr":"10001-1004075944-S"`) {
 		t.Fatalf("eures = %+v", d)
 	}
+	if d.BARefnr != "10001-1004075944-S" || d.EURESID != "MTAwMDEtMTAwNDA3NTk0NC1TIDE" {
+		t.Fatalf("eures ids = %q %q", d.BARefnr, d.EURESID)
+	}
 	// Nur der Rahmen, kein Abruf über den EURES-Proxy.
 	if len(f.reqs)-n != 1 {
 		t.Fatalf("eures requests = %d", len(f.reqs)-n)

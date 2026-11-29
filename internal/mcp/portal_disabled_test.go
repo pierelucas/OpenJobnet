@@ -89,4 +89,11 @@ func TestDisabledPortalMCP(t *testing.T) {
 	if job, _ := st.Job(ctx, jobID); job.Status != "found" {
 		t.Fatalf("job = %s", job.Status)
 	}
+	qs, err := cs.CallTool(ctx, &sdk.CallToolParams{Name: "queue_status", Arguments: map[string]any{}})
+	if err != nil || qs.IsError {
+		t.Fatalf("queue_status = %+v %v", qs, err)
+	}
+	if !strings.Contains(toolText(qs), `"portals_disabled":["arbeitsagentur"]`) {
+		t.Fatalf("queue_status = %s", toolText(qs))
+	}
 }

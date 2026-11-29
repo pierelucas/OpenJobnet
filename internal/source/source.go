@@ -64,6 +64,11 @@ type Detail struct {
 	ExternalURL string
 	RawJSON     string
 	Contacts    []Contact
+	// BARefnr ist die Referenznummer der Bundesagentur, wenn die Stelle eine
+	// BA-Stelle ist. EURESID ist die EURES-ID, wenn der Provider sie kennt.
+	// Beide steuern den EURES-Kontaktweg (§6.4); sie werden nicht gespeichert.
+	BARefnr string
+	EURESID string
 }
 
 // ApplicationEmail liefert die als Bewerbungskontakt markierte Adresse.

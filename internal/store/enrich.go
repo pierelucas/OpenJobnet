@@ -51,7 +51,7 @@ func (s *Store) SaveEnrichment(ctx context.Context, jobID int64, detailJSON, ext
 		if value == "" || c.Kind == "" {
 			continue
 		}
-		if c.Source != "api" && c.Source != "page" {
+		if c.Source != "api" && c.Source != "page" && c.Source != "eures" {
 			return fmt.Errorf("contact source %q", c.Source)
 		}
 		var existing int64
