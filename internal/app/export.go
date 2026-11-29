@@ -52,9 +52,7 @@ func (a *App) Export(ctx context.Context, ids []int64) (string, error) {
 	if err := os.MkdirAll(filepath.Join(a.DataDir, "exports"), 0o700); err != nil {
 		return "", err
 	}
-	name := time.Now().UTC().Format("20060102T150405") + ".zip"
-	path := filepath.Join(a.DataDir, "exports", name)
-	f, err := os.Create(path)
+	f, path, err := createExportFile(filepath.Join(a.DataDir, "exports"), exportNow().UTC())
 	if err != nil {
 		return "", err
 	}
@@ -99,6 +97,31 @@ func (a *App) Export(ctx context.Context, ids []int64) (string, error) {
 		return "", err
 	}
 	return path, nil
+}
+
+// exportNow ist für Tests austauschbar.
+var exportNow = time.Now
+
+// createExportFile legt {utc}.zip exklusiv an. Gibt es die Datei schon
+// (zweiter Export in derselben Sekunde), kommt -2, -3, … dazu, statt den
+// ersten Export zu überschreiben.
+func createExportFile(dir string, now time.Time) (*os.File, string, error) {
+	base := now.Format("20060102T150405")
+	for i := 1; i <= 1000; i++ {
+		name := base + ".zip"
+		if i > 1 {
+			name = fmt.Sprintf("%s-%d.zip", base, i)
+		}
+		path := filepath.Join(dir, name)
+		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err == nil {
+			return f, path, nil
+		}
+		if !os.IsExist(err) {
+			return nil, "", err
+		}
+	}
+	return nil, "", fmt.Errorf("zu viele Exporte in %s", base)
 }
 
 // exportZone ist die Zeitzone der Spalte „gesendet“. Der Zeitstempel trägt
