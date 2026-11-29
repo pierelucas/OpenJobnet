@@ -2,7 +2,7 @@ package store
 
 const seedSQL = `
 INSERT INTO portals (id, name, can_search, can_email, needs_login, enabled)
-VALUES ('arbeitsagentur', 'Arbeitsagentur', 1, 1, 1, 1)
+VALUES ('arbeitsagentur', 'Arbeitsagentur', 1, 1, 0, 1)
 ON CONFLICT(id) DO NOTHING;
 
 INSERT INTO letter_templates (id, name) VALUES

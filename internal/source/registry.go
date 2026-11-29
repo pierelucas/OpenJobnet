@@ -32,6 +32,9 @@ func (r *Registry) Register(p Provider) error {
 	if p.Info().ID != id {
 		return fmt.Errorf("source: Info().ID %q passt nicht zu ID() %q", p.Info().ID, id)
 	}
+	if p.Info().NeedsLogin != RequiresLogin(p) {
+		return fmt.Errorf("source: %q: Info().NeedsLogin passt nicht zur Login-Schnittstelle", id)
+	}
 	if _, dup := r.m[id]; dup {
 		return fmt.Errorf("source: %q doppelt registriert", id)
 	}

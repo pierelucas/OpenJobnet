@@ -62,7 +62,7 @@ func New() *Adapter {
 func (a *Adapter) ID() string { return "arbeitsagentur" }
 
 func (a *Adapter) Info() source.Info {
-	return source.Info{ID: "arbeitsagentur", Name: "Arbeitsagentur", CanSearch: true, CanEmail: true, NeedsLogin: true}
+	return source.Info{ID: "arbeitsagentur", Name: "Arbeitsagentur", CanSearch: true, CanEmail: true, NeedsLogin: false}
 }
 
 // ParseQuery liest query_json nach ARCHITECTURE §4.2.

@@ -19,10 +19,13 @@ var ErrUnknownPortal = errors.New("unknown portal")
 
 // Info sind die Registerdaten eines Portals, wie sie in `portals` stehen.
 type Info struct {
-	ID         string
-	Name       string
-	CanSearch  bool
-	CanEmail   bool
+	ID        string
+	Name      string
+	CanSearch bool
+	CanEmail  bool
+	// NeedsLogin heißt: das Portal braucht eine Anmeldung im Browser-Profil
+	// (Provider implementiert LoginProvider). Ein Captcha vor Kontaktdaten
+	// ist kein Login.
 	NeedsLogin bool
 }
 
