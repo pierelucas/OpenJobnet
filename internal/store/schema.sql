@@ -205,3 +205,16 @@ CREATE TABLE IF NOT EXISTS events (
 );
 
 CREATE INDEX IF NOT EXISTS events_entity ON events(entity, entity_id, id);
+
+-- Anmeldezustand je Portal und Browser-Profil. Keine Zugangsdaten: die
+-- Sitzung selbst liegt als Cookies/Storage im Profilverzeichnis.
+CREATE TABLE IF NOT EXISTS portal_sessions (
+    id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+    portal_id          TEXT NOT NULL REFERENCES portals(id),
+    browser_profile_id INTEGER NOT NULL REFERENCES browser_profiles(id) ON DELETE CASCADE,
+    state              TEXT NOT NULL DEFAULT 'unknown' CHECK (state IN ('unknown', 'logged_in', 'expired')),
+    reason             TEXT,
+    checked_at         TEXT,
+    changed_at         TEXT,
+    UNIQUE (portal_id, browser_profile_id)
+);
