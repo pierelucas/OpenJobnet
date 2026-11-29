@@ -373,3 +373,39 @@ func TestSnapshotDuringWait(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Verneinte Bewerbungshinweise machen die Ansprechperson nicht zur
+// Bewerbungsadresse; widersprüchliche Hinweise: kein Kontakt.
+func TestContactsNegatedInstructions(t *testing.T) {
+	cases := []struct {
+		name, instr string
+		contacts    int
+		app         bool
+	}{
+		{"positiv", "Bewerbung per E-Mail.", 1, true},
+		{"keine Mail", "Keine Bewerbung per E-Mail, ausschließlich über das Portal.", 1, false},
+		{"en", "No applications by email.", 1, false},
+		{"nur postalisch", "Bewerbungen ausschließlich postalisch.", 1, false},
+		{"widersprüchlich", "Bewerbung per E-Mail. Bewerbungen per E-Mail werden nicht berücksichtigt.", 0, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var p Profile
+			p.ApplicationInstructions = []string{c.instr}
+			p.PersonContacts = make([]struct {
+				Communications struct {
+					Emails []struct {
+						URI string `json:"uri"`
+					} `json:"emails"`
+				} `json:"communications"`
+			}, 1)
+			p.PersonContacts[0].Communications.Emails = []struct {
+				URI string `json:"uri"`
+			}{{URI: "mailto:e.musterfrau@arbeitgeber.example"}}
+			got := ContactsFromProfile(p)
+			if len(got) != c.contacts || (len(got) == 1 && got[0].IsApplication != c.app) {
+				t.Fatalf("got %+v", got)
+			}
+		})
+	}
+}

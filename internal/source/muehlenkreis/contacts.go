@@ -16,8 +16,12 @@ import (
 //     Jobcenter, nicht den Arbeitgeber. Diese Adressen werden verworfen.
 //   - Die Adresse im Arbeitgeber-Block (#contact-email) ist nur dann
 //     Bewerbungskontakt, wenn der Abschnitt „Bewerbungsverfahren“
-//     (#job-content-text3) eine Bewerbung per E-Mail nennt. Sonst ist sie
-//     ein Kontakt ohne Bewerbungsflag (Rückfragen).
+//     (#job-content-text3) eine Bewerbung per E-Mail nennt
+//     (source.ApplicationByMail = MailYes, Verneinungen zählen nicht). Sonst
+//     ist sie ein Kontakt ohne Bewerbungsflag (Rückfragen).
+//   - Verneint der Anzeigentext den Mailweg, hat keine Adresse ein
+//     Bewerbungsflag; ist er widersprüchlich, gibt es keinen Kontakt
+//     (source.GateContacts).
 //   - Adressen im Anzeigentext werden wie bei der BA nach Absatz bewertet.
 
 var (
@@ -27,7 +31,6 @@ var (
 	tagRe       = regexp.MustCompile(`<[^>]+>`)
 	mailtoRe    = regexp.MustCompile(`(?i)href="mailto:([^"?]+)`)
 	emailRe     = regexp.MustCompile(`(?i)[a-z0-9._%+\-]+@[a-z0-9\-]+(?:\.[a-z0-9\-]+)*\.[a-z]{2,24}`)
-	mailWordRe  = regexp.MustCompile(`(?i)e-?mail|per mail|mailadresse|elektronisch`)
 	spaceRe     = regexp.MustCompile(`[ \t\x{00a0}]+`)
 	blankRunRe  = regexp.MustCompile(`\n\s*\n\s*`)
 	betreutRe   = regexp.MustCompile(`(?is)<h2>\s*Das Stellenangebot betreut\s*</h2>`)
@@ -68,7 +71,7 @@ func ContactsFromAd(page string) []source.Contact {
 	// Zuerst der Arbeitgeber-Block: er ist die vom Inserat genannte Adresse.
 	var cands []source.PageCandidate
 	ctx := "Arbeitgeber"
-	if verfahren != "" && mailWordRe.MatchString(verfahren) {
+	if source.ApplicationByMail(verfahren) == source.MailYes {
 		ctx = "Bewerbungsverfahren:\n" + verfahren
 	}
 	if m := contactMail.FindStringSubmatch(contact); m != nil {
@@ -83,10 +86,11 @@ func ContactsFromAd(page string) []source.Contact {
 	}
 	out := source.ContactsFromCandidates(cands, "api")
 	// Anzeigentext nach Absätzen, wie bei der BA.
-	for _, c := range source.ExtractContacts(toText(body), "api") {
+	text := toText(body)
+	for _, c := range source.ExtractContacts(text, "api") {
 		out = mergeContact(out, c)
 	}
-	return out
+	return source.GateContacts(out, source.ApplicationByMail(text))
 }
 
 func addresses(fragment string) []string {

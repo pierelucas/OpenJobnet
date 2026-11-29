@@ -181,3 +181,22 @@ func TestParseQueryDefaults(t *testing.T) {
 		t.Fatal("bad json accepted")
 	}
 }
+
+// Verneinung in der Stellenbeschreibung: keine Bewerbungsadresse, und der
+// Hinweis steht der App für Seite und EURES zur Verfügung.
+func TestDetailNegatedMail(t *testing.T) {
+	body := []byte(`{"refnr":"10000-0000000001-S","stellenangebotsBeschreibung":"Bewerbungen bitte ausschließlich über unser Online-Portal, nicht per E-Mail.\n\nKontakt: bewerbung@firma.example"}`)
+	d, err := parseDetail(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Contacts) != 1 || d.Contacts[0].IsApplication {
+		t.Fatalf("contacts = %+v", d.Contacts)
+	}
+	if got := source.HintIntent(&Adapter{}, string(body)); got != source.MailNo {
+		t.Fatalf("HintIntent = %v", got)
+	}
+	if got := source.HintIntent(&Adapter{}, "kein json"); got != source.MailNone {
+		t.Fatalf("HintIntent(bad) = %v", got)
+	}
+}

@@ -102,6 +102,25 @@ type PageSpec struct {
 	ContactHeading string
 }
 
+// ApplicationHinter ist optional: eine Quelle, deren Detail-JSON einen
+// Bewerbungshinweis trägt (BA: die Stellenbeschreibung). Die App wendet
+// dessen Aussage (ApplicationByMail, GateContacts) auch auf Kontakte aus dem
+// EURES- und dem Browserweg an. So hebt eine Adresse von der Detailseite
+// ein „keine Bewerbung per E-Mail“ im JSON nicht auf.
+type ApplicationHinter interface {
+	ApplicationHint(detailJSON string) string
+}
+
+// HintIntent liest die Aussage des Bewerbungshinweises einer Quelle.
+// Quellen ohne ApplicationHinter oder ohne Detail-JSON: MailNone.
+func HintIntent(src any, detailJSON string) MailIntent {
+	h, ok := src.(ApplicationHinter)
+	if !ok || detailJSON == "" {
+		return MailNone
+	}
+	return ApplicationByMail(h.ApplicationHint(detailJSON))
+}
+
 // Source ist die Schnittstelle aus ARCHITECTURE §6.
 type Source interface {
 	ID() string

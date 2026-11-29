@@ -16,6 +16,11 @@ import (
 //   - Eine reine Rückfragen-Adresse („Bei Fragen …“, „Ansprechperson“) ist
 //     ein Kontakt, aber keine Bewerbungsadresse.
 //   - Datenschutz-, No-Reply- und Technik-Postfächer werden verworfen.
+//   - Verneint der Kontext eine Bewerbung per E-Mail („keine Bewerbung per
+//     E-Mail“, „ausschließlich über das Portal“), ist die Adresse keine
+//     Bewerbungsadresse, auch nicht bewerbung@. Ist er widersprüchlich,
+//     wird sie verworfen (im Zweifel kein Kontakt). Siehe ApplicationByMail.
+//   - Dasselbe gilt für den ganzen Text einer Anzeige (GateContacts).
 
 var emailRe = regexp.MustCompile(`(?i)[a-z0-9._%+\-]+@[a-z0-9\-]+(?:\.[a-z0-9\-]+)*\.[a-z]{2,24}`)
 
@@ -79,6 +84,12 @@ func ClassifyContext(email, context string) (keep, application bool) {
 	if privacyRe.MatchString(context) {
 		return false, false
 	}
+	switch ApplicationByMail(context) {
+	case MailUnclear:
+		return false, false
+	case MailNo:
+		return true, false
+	}
 	if applicationMailbox[localPart(email)] {
 		return true, true
 	}
@@ -92,7 +103,8 @@ func ClassifyContext(email, context string) (keep, application bool) {
 
 // ExtractContacts liest Adressen aus einem Freitext (z. B. der
 // Stellenbeschreibung im JSON). Höchstens eine Adresse wird Bewerbungskontakt:
-// die erste, die die Regeln erfüllt.
+// die erste, die die Regeln erfüllt. Die Aussage des ganzen Textes zum
+// Mailweg gilt für alle Adressen (GateContacts).
 func ExtractContacts(text, src string) []Contact {
 	text = strings.ReplaceAll(text, "\r\n", "\n")
 	blocks := blockSplit.Split(text, -1)
@@ -113,7 +125,26 @@ func ExtractContacts(text, src string) []Contact {
 			cands = append(cands, PageCandidate{Email: m, Context: ctx})
 		}
 	}
-	return ContactsFromCandidates(cands, src)
+	return GateContacts(ContactsFromCandidates(cands, src), ApplicationByMail(text))
+}
+
+// GateContacts wendet die Aussage eines Bewerbungshinweises auf bereits
+// bewertete Kontakte an: MailNo nimmt jedes Bewerbungsflag weg (die
+// Adressen bleiben Kontakte für Rückfragen), MailUnclear verwirft alle
+// Kontakte (im Zweifel kein Kontakt). MailYes und MailNone ändern nichts.
+func GateContacts(cs []Contact, intent MailIntent) []Contact {
+	switch intent {
+	case MailUnclear:
+		return nil
+	case MailNo:
+		out := make([]Contact, len(cs))
+		copy(out, cs)
+		for i := range out {
+			out[i].IsApplication = false
+		}
+		return out
+	}
+	return cs
 }
 
 // ContactsFromCandidates bewertet Kandidaten (aus Text oder vom Worker).

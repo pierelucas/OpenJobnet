@@ -264,3 +264,32 @@ func TestFixturesHaveNoRealPeople(t *testing.T) {
 		}
 	}
 }
+
+// Verneint „Bewerbungsverfahren“ den Mailweg, ist die Arbeitgeber-Adresse
+// keine Bewerbungsadresse; widersprüchlich: kein Kontakt.
+func TestOwnAdNegatedMailIsNotApplication(t *testing.T) {
+	base := fixture(t, "own_top.html")
+	orig := "Wir freuen wir uns auf Ihre Bewerbung per Mail! (Anlagen bitte als PDF)"
+	cases := []struct {
+		name, text string
+		contacts   int
+	}{
+		{"keine Mail", "Bitte keine Bewerbung per E-Mail, nur über unser Portal.", 1},
+		{"nicht berücksichtigt", "Bewerbungen per E-Mail werden nicht berücksichtigt.", 1},
+		{"en", "Please do not email your application.", 1},
+		{"widersprüchlich", "Bewerbung per Mail. Keine Bewerbungen per E-Mail.", 0},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			cs := ContactsFromAd(strings.Replace(base, orig, c.text, 1))
+			if len(cs) != c.contacts {
+				t.Fatalf("contacts = %+v", cs)
+			}
+			for _, x := range cs {
+				if x.IsApplication {
+					t.Fatalf("application address %q", x.Value)
+				}
+			}
+		})
+	}
+}

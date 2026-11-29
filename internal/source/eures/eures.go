@@ -373,7 +373,6 @@ var (
 	tagRe      = regexp.MustCompile(`<[^>]+>`)
 	spaceRe    = regexp.MustCompile(`[ \t\x{00a0}]+`)
 	blankRunRe = regexp.MustCompile(`\n\s*\n\s*`)
-	mailWordRe = regexp.MustCompile(`(?i)e-?mail|per mail|mailadresse|elektronisch`)
 )
 
 func toText(s string) string {
@@ -389,15 +388,20 @@ func toText(s string) string {
 //
 //   - Die Adresse einer Ansprechperson (personContacts) ist nur dann
 //     Bewerbungsadresse, wenn die Bewerbungshinweise eine Bewerbung per
-//     E-Mail nennen. Dann ist der Kontext „Bewerbungsverfahren: …“.
+//     E-Mail nennen (source.ApplicationByMail = MailYes; eine Verneinung
+//     wie „keine Bewerbung per E-Mail“ zählt nicht). Dann ist der Kontext
+//     „Bewerbungsverfahren: …“.
 //     Sonst ist sie Ansprechperson (Kontakt ohne Bewerbungsflag).
 //   - Adressen in Bewerbungshinweisen und Beschreibung zählen nach den
 //     gemeinsamen Regeln (source.ExtractContacts).
 //   - Höchstens eine Bewerbungsadresse; die Ansprechperson geht vor.
+//   - Verneinen Hinweise oder Beschreibung den Mailweg, hat keine Adresse
+//     ein Bewerbungsflag; sind sie widersprüchlich, gibt es keinen Kontakt
+//     (source.GateContacts).
 func ContactsFromProfile(p Profile) []source.Contact {
 	instr := toText(strings.Join(p.ApplicationInstructions, "\n\n"))
 	ctx := "Ansprechperson"
-	if instr != "" && mailWordRe.MatchString(instr) {
+	if source.ApplicationByMail(instr) == source.MailYes {
 		ctx = "Bewerbungsverfahren:\n" + instr
 	}
 	var cands []source.PageCandidate
@@ -409,12 +413,13 @@ func ContactsFromProfile(p Profile) []source.Contact {
 		}
 	}
 	out := source.ContactsFromCandidates(cands, "eures")
-	for _, text := range []string{instr, toText(p.Description)} {
+	desc := toText(p.Description)
+	for _, text := range []string{instr, desc} {
 		for _, c := range source.ExtractContacts(text, "eures") {
 			out = merge(out, c)
 		}
 	}
-	return out
+	return source.GateContacts(out, source.ApplicationByMail(instr+"\n\n"+desc))
 }
 
 // merge hängt c an, ohne Duplikat und ohne zweite Bewerbungsadresse.

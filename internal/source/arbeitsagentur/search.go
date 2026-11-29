@@ -305,6 +305,18 @@ func (a *Adapter) DetailPage(job store.Job) source.PageSpec {
 	}
 }
 
+// ApplicationHint liefert die Stellenbeschreibung aus dem Detail-JSON
+// (source.ApplicationHinter).
+func (a *Adapter) ApplicationHint(detailJSON string) string {
+	var d struct {
+		Beschreibung string `json:"stellenangebotsBeschreibung"`
+	}
+	if json.Unmarshal([]byte(detailJSON), &d) != nil {
+		return ""
+	}
+	return d.Beschreibung
+}
+
 func (a *Adapter) ContactsFromPage(cands []source.PageCandidate) []source.Contact {
 	return source.ContactsFromCandidates(cands, "page")
 }
