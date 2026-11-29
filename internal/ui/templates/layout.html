@@ -56,7 +56,14 @@
 
 <main class="container-xl p-4">
   {{if .Flash}}<div class="flash flash-{{.FlashKind}} mb-3" role="status">{{.Flash}}</div>{{end}}
-  {{if .HandoverID}}<div class="flash flash-warn mb-3" role="alert">Ein Portal wartet auf dich. <a href="/handover/{{.HandoverID}}">Zum Handover</a></div>{{end}}
+  {{if .HandoverActive}}<div class="flash flash-warn mb-3" role="alert">{{if eq .HandoverReason "login"}}Eine Portal-Anmeldung ist offen.{{else}}Ein Portal wartet auf dich.{{end}} <a href="/handover/{{.HandoverID}}">Zum Handover</a></div>
+  {{else if or .LoginExpired .LoginWaitingJobs .LoginWaitingRuns}}<div class="flash flash-error mb-3" role="alert" id="login-banner">
+    <strong>Anmeldung abgelaufen.</strong>
+    {{if .LoginExpired}}{{.LoginExpired}} Portal-Sitzung(en) abgelaufen.{{end}}
+    {{if .LoginWaitingRuns}}{{.LoginWaitingRuns}} Lauf/Läufe pausiert.{{end}}
+    {{if .LoginWaitingJobs}}{{.LoginWaitingJobs}} Stelle(n) warten.{{end}}
+    <a class="btn btn-sm btn-danger ml-2" href="/portals#anmeldung">Jetzt anmelden</a>
+  </div>{{end}}
   {{template "content" .}}
 </main>
 </body>

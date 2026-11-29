@@ -12,6 +12,7 @@
         <option value="found" {{if eq .Data.Filter "found"}}selected{{end}}>gefunden</option>
         <option value="ready" {{if eq .Data.Filter "ready"}}selected{{end}}>bereit</option>
         <option value="needs_contact" {{if eq .Data.Filter "needs_contact"}}selected{{end}}>ohne Kontakt</option>
+        <option value="needs_login" {{if eq .Data.Filter "needs_login"}}selected{{end}}>wartet auf Anmeldung</option>
         <option value="blocked" {{if eq .Data.Filter "blocked"}}selected{{end}}>gesperrt</option>
       </select>
       <button class="btn" type="submit">Filtern</button>
@@ -32,6 +33,7 @@
         <td>
           {{if eq .Status "ready"}}<span class="State State--open">{{.Status}}</span>
           {{else if eq .Status "needs_contact"}}<span class="Label">{{.Status}}</span>
+          {{else if eq .Status "needs_login"}}<a class="Label Label--danger" href="/portals#anmeldung">Anmeldung nötig</a>
           {{else if eq .Status "blocked"}}<span class="State State--closed">{{.Status}}</span>
           {{else}}<span class="Label Label--attention">{{.Status}}</span>{{end}}
         </td>

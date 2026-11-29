@@ -2,7 +2,7 @@
 <div class="Pagehead">
   <h1 class="Pagehead-title">Portale</h1>
 </div>
-<div class="Box">
+<div class="Box mb-4">
   <div class="Box-header"><h2 class="h5 mb-0">Verfügbare Adapter</h2></div>
   <table class="Table">
     <thead>
@@ -14,11 +14,55 @@
         <td>{{.name}}</td>
         <td>{{if .can_search}}Ja{{else}}Nein{{end}}</td>
         <td>{{if .can_email}}Ja{{else}}Nein{{end}}</td>
-        <td>{{if .needs_login}}Handover{{else}}Nein{{end}}</td>
+        <td>{{if .needs_login}}Ja, per Handover{{else}}Nein{{end}}</td>
         <td>{{if .enabled}}<span class="State State--open">aktiv</span>{{else}}<span class="Label">aus</span>{{end}}</td>
       </tr>
       {{end}}
     </tbody>
   </table>
+</div>
+
+<div class="Box" id="anmeldung">
+  <div class="Box-header"><h2 class="h5 mb-0">Anmeldungen je Browser-Profil</h2></div>
+  {{if .Data.Login.Sessions}}
+  <div class="Box-body stj-muted">
+    Du meldest dich selbst im Handover an. SpamThatJob speichert keine Zugangsdaten, nur die Sitzung (Cookies, Storage) im Browser-Profil.
+    {{if .Data.Login.WaitingRuns}}<br><strong>{{.Data.Login.WaitingRuns}} Lauf/Läufe</strong> und {{.Data.Login.WaitingJobs}} Stelle(n) warten auf eine Anmeldung.{{end}}
+  </div>
+  <table class="Table">
+    <thead>
+      <tr><th>Portal</th><th>Browser-Profil</th><th>Zustand</th><th>Zuletzt geprüft</th><th></th></tr>
+    </thead>
+    <tbody>
+      {{range .Data.Login.Sessions}}
+      <tr>
+        <td>{{index $.Data.Names .PortalID}}</td>
+        <td>{{.ProfileName}}</td>
+        <td>
+          {{if eq .State "logged_in"}}<span class="Label Label--success">angemeldet</span>
+          {{else if eq .State "expired"}}<span class="Label Label--danger">abgelaufen</span>
+          {{else}}<span class="Label">unbekannt</span>{{end}}
+        </td>
+        <td>{{if .CheckedAt}}{{.CheckedAt}}{{else}}–{{end}}</td>
+        <td class="text-right">
+          <form method="post" action="/portals/{{.PortalID}}/login" class="d-inline">
+            <input type="hidden" name="browser_profile_id" value="{{.BrowserProfileID}}">
+            <button class="btn btn-sm {{if eq .State "expired"}}btn-danger{{else}}btn-primary{{end}}" type="submit">Anmelden</button>
+          </form>
+          <form method="post" action="/portals/{{.PortalID}}/check" class="d-inline">
+            <input type="hidden" name="browser_profile_id" value="{{.BrowserProfileID}}">
+            <button class="btn btn-sm" type="submit">Prüfen</button>
+          </form>
+        </td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+  {{else}}
+  <div class="blankslate">
+    <h2 class="blankslate-heading">Kein Portal braucht eine Anmeldung</h2>
+    <p>{{if .Data.Profiles}}Die aktiven Portale arbeiten ohne Login.{{else}}Lege unter <a href="/browser">Browser</a> ein Profil an, sobald ein Portal mit Anmeldung dazukommt.{{end}}</p>
+  </div>
+  {{end}}
 </div>
 {{end}}

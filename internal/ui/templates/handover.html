@@ -5,13 +5,21 @@
 
 {{if .Data.Active}}
 <div class="flash flash-warn mb-3">
-  {{if eq .Data.Reason "login"}}Anmeldung erforderlich.{{else if eq .Data.Reason "captcha"}}Captcha im Fenster lösen.{{else}}Menschliche Eingabe erforderlich.{{end}}
-  Arbeite in der Ansicht und klicke danach auf Weiter.
+  {{if .Data.LoginPortal}}Bitte bei <strong>{{.Data.LoginPortal}}</strong> anmelden (Browser-Profil {{.Data.LoginProfile}}). SpamThatJob speichert keine Zugangsdaten, nur die Sitzung im Browser-Profil.
+  {{else if eq .Data.Reason "login"}}Anmeldung erforderlich.{{else if eq .Data.Reason "captcha"}}Captcha im Fenster lösen.{{else}}Menschliche Eingabe erforderlich.{{end}}
+  Arbeite in der Ansicht und klicke danach auf {{if .Data.LoginPortal}}„Anmeldung fertig“{{else}}Weiter{{end}}.
 </div>
 <div class="stj-handover" id="screen"></div>
-<form method="post" action="/handover/{{.Data.JobID}}/continue" class="mt-3">
-  <button class="btn btn-primary" type="submit">Weiter</button>
+<div class="d-flex mt-3">
+<form method="post" action="/handover/{{.Data.JobID}}/continue">
+  <button class="btn btn-primary" type="submit">{{if .Data.LoginPortal}}Anmeldung fertig{{else}}Weiter{{end}}</button>
 </form>
+{{if .Data.LoginPortal}}
+<form method="post" action="/portals/login/cancel" class="ml-2">
+  <button class="btn" type="submit">Abbrechen</button>
+</form>
+{{end}}
+</div>
 <script type="module">
   import RFB from "/assets/novnc/core/rfb.js";
   const target = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/handover/{{.Data.JobID}}/ws";

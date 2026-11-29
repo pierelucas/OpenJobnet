@@ -21,7 +21,14 @@ type Page struct {
 	Headless   bool
 	HandoverID int64
 	RunStatus  string
-	Data       any
+	// HandoverActive: ein VNC-Handover ist offen (Captcha oder Login).
+	HandoverActive bool
+	HandoverReason string
+	// Anmeldung: abgelaufene Portal-Sitzungen und wartende Arbeit.
+	LoginExpired     int
+	LoginWaitingJobs int
+	LoginWaitingRuns int
+	Data             any
 }
 
 func Render(w io.Writer, page string, data Page) error {

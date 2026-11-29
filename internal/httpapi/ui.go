@@ -31,6 +31,9 @@ func (a *API) uiMux() http.Handler {
 	mux.HandleFunc("GET /handover/{job_id}/ws", a.handoverWS)
 	mux.HandleFunc("POST /handover/{job_id}/continue", a.uiHandoverContinue)
 	mux.HandleFunc("GET /portals", a.portalsPage)
+	mux.HandleFunc("POST /portals/{id}/login", a.uiOnly(a.uiLoginStart))
+	mux.HandleFunc("POST /portals/{id}/check", a.uiOnly(a.uiLoginCheck))
+	mux.HandleFunc("POST /portals/login/cancel", a.uiOnly(a.uiLoginCancel))
 	mux.HandleFunc("GET /documents/cv", a.cvPage)
 	mux.HandleFunc("POST /documents/cv/upload", a.cvUpload)
 	mux.HandleFunc("POST /documents/cv/{id}/activate", a.cvActivate)
@@ -73,6 +76,16 @@ func (a *API) uiMux() http.Handler {
 
 func (a *API) basePage(r *http.Request, title, active string) ui.Page {
 	p := ui.Page{Title: title, Active: active, Headless: a.Headless}
+	if a.Handover != nil {
+		if id, reason, _, ok := a.Handover.Active(); ok {
+			p.HandoverActive, p.HandoverID, p.HandoverReason = true, id, reason
+		}
+	}
+	if a.App != nil && a.App.Sources != nil {
+		if ls, err := a.App.LoginStatus(r.Context()); err == nil {
+			p.LoginExpired, p.LoginWaitingJobs, p.LoginWaitingRuns = ls.Expired, ls.WaitingJobs, ls.WaitingRuns
+		}
+	}
 	if msg := r.URL.Query().Get("msg"); msg != "" {
 		p.Flash = msg
 		p.FlashKind = r.URL.Query().Get("kind")
@@ -92,7 +105,10 @@ func redirectMsg(w http.ResponseWriter, r *http.Request, target, msg, kind strin
 }
 
 type portalsData struct {
-	Portals []map[string]any
+	Portals  []map[string]any
+	Login    app.LoginStatus
+	Profiles []store.BrowserProfile
+	Names    map[string]string
 }
 
 func (a *API) portalsPage(w http.ResponseWriter, r *http.Request) {
@@ -102,7 +118,18 @@ func (a *API) portalsPage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	p.Data = portalsData{Portals: list}
+	data := portalsData{Portals: list, Names: map[string]string{}}
+	for _, m := range list {
+		if id, ok := m["id"].(string); ok {
+			data.Names[id], _ = m["name"].(string)
+		}
+	}
+	if data.Login, err = a.App.LoginStatus(r.Context()); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	data.Profiles, _ = a.App.Store.BrowserProfiles(r.Context())
+	p.Data = data
 	_ = uiRender(w, "portals", p)
 }
 

@@ -13,7 +13,7 @@ import (
 	"github.com/pierelucas/SpamThatJob/internal/store"
 )
 
-const instructions = `Du bedienst SpamThatJob. Bewirb nur Stellen mit veröffentlichter Bewerbungsadresse oder über den Portal-Handover. Rate keine Adressen. Hebe kein Tageslimit an. Lies keine Zugangsdaten. Löse kein Captcha. Wenn der Status needs_human ist, nenne dem Nutzer den Pfad /handover/{id} und warte. Full Auto kannst du nicht starten.`
+const instructions = `Du bedienst SpamThatJob. Bewirb nur Stellen mit veröffentlichter Bewerbungsadresse oder über den Portal-Handover. Rate keine Adressen. Hebe kein Tageslimit an. Lies keine Zugangsdaten. Löse kein Captcha. Wenn der Status needs_human ist, nenne dem Nutzer den Pfad /handover/{id} und warte. Wenn der Status needs_login ist oder queue_status login_required meldet, bitte den Nutzer, sich unter /portals selbst anzumelden, und warte; melde dich nie selbst an und frage nie nach Zugangsdaten. Full Auto kannst du nicht starten.`
 
 type Server struct {
 	App     *app.App
@@ -129,6 +129,19 @@ type queueStatusOut struct {
 	RunStatus string `json:"run_status,omitempty"`
 	Handover  string `json:"handover,omitempty"`
 	CanSend   bool   `json:"agent_may_send"`
+	// Login: abgelaufene oder fehlende Portal-Anmeldungen. Der Agent meldet
+	// sich nie selbst an; er nennt dem Nutzer LoginPath.
+	LoginRequired []loginOut `json:"login_required,omitempty"`
+	LoginPath     string     `json:"login_path,omitempty"`
+	WaitingJobs   int        `json:"jobs_waiting_for_login,omitempty"`
+	WaitingRuns   int        `json:"runs_waiting_for_login,omitempty"`
+}
+
+type loginOut struct {
+	PortalID         string `json:"portal_id"`
+	BrowserProfileID int64  `json:"browser_profile_id"`
+	State            string `json:"state"`
+	CheckedAt        string `json:"checked_at,omitempty"`
 }
 
 type settingsOut struct {
@@ -198,7 +211,7 @@ func (s *Server) register() {
 			return nil, enqueueOut{Results: res}, err
 		})
 
-	sdk.AddTool(s.srv, &sdk.Tool{Name: "queue_status", Description: "Queue, Tageslimit, aktiver Lauf und Handover."},
+	sdk.AddTool(s.srv, &sdk.Tool{Name: "queue_status", Description: "Queue, Tageslimit, aktiver Lauf, Handover und abgelaufene Portal-Anmeldungen (login_required)."},
 		func(ctx context.Context, req *sdk.CallToolRequest, in accountIn) (*sdk.CallToolResult, queueStatusOut, error) {
 			accountID := in.SMTPAccountID
 			if accountID == 0 {
@@ -222,6 +235,17 @@ func (s *Server) register() {
 				}
 			}
 			out.CanSend, _ = s.App.AgentMaySend(ctx)
+			if ls, err := s.App.LoginStatus(ctx); err == nil {
+				for _, ps := range ls.Sessions {
+					if ps.State == "expired" {
+						out.LoginRequired = append(out.LoginRequired, loginOut{PortalID: ps.PortalID, BrowserProfileID: ps.BrowserProfileID, State: ps.State, CheckedAt: ps.CheckedAt})
+					}
+				}
+				out.WaitingJobs, out.WaitingRuns = ls.WaitingJobs, ls.WaitingRuns
+				if len(out.LoginRequired) > 0 || ls.WaitingJobs > 0 || ls.WaitingRuns > 0 {
+					out.LoginPath = "/portals"
+				}
+			}
 			return nil, out, nil
 		})
 

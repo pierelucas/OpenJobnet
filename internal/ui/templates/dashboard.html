@@ -15,6 +15,7 @@
       {{if eq .Data.Run.Status "running"}}<span class="State State--open">läuft</span>
       {{else if eq .Data.Run.Status "paused"}}<span class="Label Label--attention">pausiert</span>
       {{else if eq .Data.Run.Status "needs_human"}}<span class="Label Label--attention">Handover</span>
+      {{else if eq .Data.Run.Status "needs_login"}}<a class="Label Label--danger" href="/portals#anmeldung">Anmeldung nötig</a>
       {{else}}<span class="State State--closed">{{.Data.Run.Status}}</span>{{end}}
     </p>
     <form method="post" action="/runs/{{.Data.Run.ID}}/pause" class="d-inline"><button class="btn" type="submit">Pausieren</button></form>
