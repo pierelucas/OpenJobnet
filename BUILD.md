@@ -217,7 +217,7 @@ Gebaut und mit `go test ./...`, `pytest worker` sowie einem Lauf gegen den echte
 - Schritt 4: IMAP-DSN-Parser, Bounce-Status, manuelles Neuversenden mit neuer Dedup-Zeile.
 - Schritt 5: Arbeitsagentur-Suche, Kanalwahl, Dedup, Sprachmodell, Entwurf mit zwei PDFs, Modi search/generate/full_auto.
 - Schritt 6: Portal-Worker mit Camoufox-Sitzung (open/continue/contacts/close, eine Sitzung, `flock` je Profil), Login/Captcha-Erkennung, VNC-Start, noVNC-Seite, Websocket-Proxy. Enrich liest erst die Portal-API und öffnet ohne Bewerbungsadresse die Detailseite im Worker; `needs_human` setzt Stelle und Lauf auf `needs_human` und startet den Handover (nicht unter `--headless`). „Weiter“ ruft `/portal/continue`, liest bei `cleared` die Kontakte, schließt VNC und setzt den Lauf ohne zweite Suche fort. Ohne veröffentlichte Adresse bleibt die Stelle `needs_contact`.
-- Schritt 7: MCP mit Streamable HTTP, Bearer, dreizehn Werkzeugen (neu `jobs_enrich`, auch als `POST /api/jobs/enrich`) und der verbindlichen Instruktion.
+- Schritt 7: MCP mit Streamable HTTP, Bearer, allen zwölf Werkzeugen aus §15 (`jobs_enrich` neu, auch als `POST /api/jobs/enrich`) und der verbindlichen Instruktion.
 - Schritt 8: Speicher- und Lastanzeige, Export-ZIP mit `gesendet` aus `sent_at` (Europe/Berlin mit Versatz), Logrotation.
 - Browser-Profile und Proxies: Formulare auf `/browser` mit Anlegen, Bearbeiten, Löschen (Dialog) und Feldfehlern; JSON-CRUD `/api/profiles`, `/api/proxies`, `/api/proxies/{id}/secret`, `POST /api/browser/reset` je Profil. Proxy-Passwort nur in `secrets.json`, nie in Antworten, Seiten oder Logs.
 - Portale laufen über `internal/source`: `Provider` (Suche, Detail, Kontakt-Extraktion) und `Registry`. Arbeitsagentur ist die erste Implementierung.
