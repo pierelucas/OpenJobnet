@@ -6,7 +6,7 @@ Ein Schritt ist fertig, wenn seine Tests grün sind und die genannten §19-Punkt
 
 ## Sperren
 
-- Modul `github.com/pierelucas/SpamThatJob`. Go 1.26. Router `net/http.ServeMux`. Kein Gin, Echo, Tauri, SPA, Resend, Brevo, Typst, Keyring, `camoufox-js`.
+- Modul `github.com/pierelucas/SpamThatJob`. Go 1.26 als Sprachstand, Toolchain go1.27.4 (GO-2026-6859 in net/http behoben). Router `net/http.ServeMux`. Kein Gin, Echo, Tauri, SPA, Resend, Brevo, Typst, Keyring, `camoufox-js`.
 - Einziger DB-Schreiber: `internal/store.Store`, eine `*sql.DB`, WAL, `busy_timeout=5000`, FK an. Nicht exportieren. Kein zweites `sql.Open` auf `spamthatjob.db`.
 - Statuswechsel nur über `internal/app.Transition`. Schreibt `events` in derselben Transaktion. Kein rohes `UPDATE … status` außerhalb.
 - Geschäftslogik nur in `internal/app`. `internal/httpapi` und `internal/mcp` rufen sie auf und bilden Körper ab. Nichts anderes.

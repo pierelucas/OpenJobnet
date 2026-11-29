@@ -2,6 +2,8 @@ module github.com/pierelucas/SpamThatJob
 
 go 1.26.10
 
+toolchain go1.27.4
+
 require (
 	github.com/BurntSushi/toml v1.4.0
 	github.com/emersion/go-imap v1.2.1
