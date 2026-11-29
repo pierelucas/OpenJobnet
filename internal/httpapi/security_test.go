@@ -114,3 +114,15 @@ func TestLoginPageHasForm(t *testing.T) {
 		t.Fatalf("login page = %q", b)
 	}
 }
+
+func TestFaviconIsServed(t *testing.T) {
+	_, srv := newTestAPI(t)
+	resp, err := http.Get(srv.URL + "/favicon.ico")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "image/svg+xml" {
+		t.Fatalf("favicon = %d %s", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+}

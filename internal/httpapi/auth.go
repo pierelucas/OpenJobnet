@@ -59,6 +59,10 @@ func (a *API) Router() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /assets/primer.css", a.primerCSS)
 	mux.HandleFunc("GET /assets/icons/{name}", a.icon)
+	// Browser fragen /favicon.ico ohne Rücksicht auf <link rel="icon"> an.
+	mux.HandleFunc("GET /favicon.ico", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/assets/icons/mail.svg", http.StatusMovedPermanently)
+	})
 	if novnc, err := a.novncFS(); err == nil {
 		mux.Handle("GET /assets/novnc/", novnc)
 	}
