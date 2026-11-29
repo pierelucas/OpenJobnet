@@ -1,0 +1,45 @@
+{
+  "stellenangebotsart": "ARBEIT",
+  "stellenangebotsTitel": "Fachinformatiker (m/w/d)",
+  "quereinstiegGeeignet": false,
+  "stellenangebotsBeschreibung": "(synthetisch)\n\n**Interesse?**\n\nSenden Sie Ihre Bewerbungsunterlagen bitte per E-Mail an:\n\n[karriere@firma.example](mailto:karriere@firma.example)\n\nDatenschutzhinweise: datenschutz@firma.example\n\nBei Fragen: info@firma.example",
+  "arbeitszeitSchichtNachtWochenende": false,
+  "arbeitszeitTeilzeitAbend": false,
+  "arbeitszeitTeilzeitNachmittag": false,
+  "arbeitszeitTeilzeitVormittag": false,
+  "arbeitszeitTeilzeitFlexibel": false,
+  "arbeitszeitVollzeit": true,
+  "eintrittszeitraum": {
+    "von": "2026-10-16"
+  },
+  "verguetungsangabe": "KEINE_ANGABEN",
+  "vertragsdauer": "UNBEFRISTET",
+  "istGeringfuegigeBeschaeftigung": false,
+  "istBehinderungGefordert": false,
+  "stellenlokationen": [
+    {
+      "adresse": {
+        "plz": "32425",
+        "ort": "Minden, Westfalen",
+        "ortsteil": "Innenstadt",
+        "region": "NORDRHEIN_WESTFALEN",
+        "land": "DEUTSCHLAND"
+      },
+      "breite": 52.299477,
+      "laenge": 8.9163945
+    }
+  ],
+  "veroeffentlichungszeitraum": {
+    "von": "2026-10-16"
+  },
+  "datumErsteVeroeffentlichung": "2026-10-16",
+  "aenderungsdatum": "2026-10-16T10:03:02.043",
+  "istBetreut": true,
+  "hauptberuf": "IT-Administrator/in",
+  "alternativBeruf1": "Fachinformatiker/in - Systemintegration",
+  "firma": "Midland IT GmbH",
+  "arbeitgeberKundennummerHash": "HASH",
+  "allianzpartnerUrl": "http://www.arbeitsagentur.de",
+  "allianzpartnerName": "arbeitsagentur.de",
+  "referenznummer": "99999-0000000001-S"
+}
