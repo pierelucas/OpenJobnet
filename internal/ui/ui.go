@@ -41,7 +41,8 @@ func RenderLogin(w io.Writer, data Page) error {
 	if err != nil {
 		return err
 	}
-	return tpl.ExecuteTemplate(w, "login", data)
+	// ParseFS benennt die Vorlage nach der Datei. "login" wäre die leere Wurzel.
+	return tpl.ExecuteTemplate(w, "login.html", data)
 }
 
 // Icon liefert ein eingebettetes Octicon als SVG.
@@ -55,6 +56,16 @@ func Icon(name string) template.HTML {
 	return template.HTML(s)
 }
 
+// PrimerCSS liefert primer.css und die Komponenten, die Primer CSS 22 nicht
+// mehr enthält (Box, flash, blankslate, Label, ...), als eine Datei.
 func PrimerCSS() ([]byte, error) {
-	return assets.FS.ReadFile("primer/primer.css")
+	base, err := assets.FS.ReadFile("primer/primer.css")
+	if err != nil {
+		return nil, err
+	}
+	extra, err := assets.FS.ReadFile("primer/components.css")
+	if err != nil {
+		return nil, err
+	}
+	return append(append(base, '\n'), extra...), nil
 }

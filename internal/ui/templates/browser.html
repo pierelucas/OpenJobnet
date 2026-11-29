@@ -8,6 +8,7 @@
 <div class="Box mb-3">
   <div class="Box-header"><h2 class="h5 mb-0">Profile</h2></div>
   {{if $d.Profiles}}
+  <div class="stj-table-scroll">
   <table class="Table">
     <thead><tr><th>Name</th><th>Locale</th><th>Zeitzone</th><th>Proxy</th><th>Mausglättung</th><th><span class="sr-only">Aktionen</span></th></tr></thead>
     <tbody>
@@ -20,18 +21,21 @@
         <td>{{if .Humanize}}an{{else}}aus{{end}}</td>
         <td class="text-right">
           <a class="btn btn-sm" href="/browser?edit_profile={{.ID}}#profile-form">Bearbeiten</a>
-          <details class="d-inline-block">
-            <summary class="btn btn-sm btn-danger">Löschen</summary>
-            <form method="post" action="/browser/profiles/{{.ID}}/delete" class="mt-1">
-              <span class="note">Profil „{{.Name}}“ und sein Verzeichnis löschen?</span>
-              <button class="btn btn-sm btn-danger" type="submit">Ja, löschen</button>
+          <button class="btn btn-sm btn-danger" type="button" popovertarget="del-profile-{{.ID}}">Löschen</button>
+          <dialog popover id="del-profile-{{.ID}}" class="Box p-3 text-left" aria-labelledby="del-profile-{{.ID}}-t">
+            <h3 class="h5" id="del-profile-{{.ID}}-t">Profil „{{.Name}}“ löschen?</h3>
+            <p class="color-fg-muted">Das Profilverzeichnis mit Cookies und Logins wird gelöscht. Bewerbungen bleiben.</p>
+            <form method="post" action="/browser/profiles/{{.ID}}/delete" class="d-inline">
+              <button class="btn btn-sm btn-danger" type="submit">Löschen</button>
             </form>
-          </details>
+            <button class="btn btn-sm" type="button" popovertarget="del-profile-{{.ID}}" popovertargetaction="hide">Abbrechen</button>
+          </dialog>
         </td>
       </tr>
       {{end}}
     </tbody>
   </table>
+  </div>
   {{else}}
   <div class="blankslate">
     {{icon "browser"}}
@@ -49,19 +53,19 @@
       <div class="form-group{{if index .Errors "name"}} errored{{end}}">
         <label class="form-label" for="p-name">Name</label>
         <input class="form-control input-block" id="p-name" name="name" value="{{.Name}}" required maxlength="100"{{if index .Errors "name"}} aria-invalid="true" aria-describedby="p-name-err"{{end}}>
-        {{with index .Errors "name"}}<p class="note error" id="p-name-err">{{.}}</p>{{end}}
+        {{with index .Errors "name"}}<p class="note color-fg-danger" id="p-name-err">{{.}}</p>{{end}}
       </div>
       <div class="form-group{{if index .Errors "locale"}} errored{{end}}">
         <label class="form-label" for="p-locale">Locale</label>
         <input class="form-control input-block" id="p-locale" name="locale" value="{{.Locale}}" required pattern="[a-z]{2,3}(-[A-Z]{2})?" placeholder="de-DE" aria-describedby="p-locale-note{{if index .Errors "locale"}} p-locale-err{{end}}"{{if index .Errors "locale"}} aria-invalid="true"{{end}}>
         <p class="note" id="p-locale-note">Sprache und Land, z. B. <code>de-DE</code>.</p>
-        {{with index .Errors "locale"}}<p class="note error" id="p-locale-err">{{.}}</p>{{end}}
+        {{with index .Errors "locale"}}<p class="note color-fg-danger" id="p-locale-err">{{.}}</p>{{end}}
       </div>
       <div class="form-group{{if index .Errors "timezone"}} errored{{end}}">
         <label class="form-label" for="p-tz">Zeitzone</label>
         <input class="form-control input-block" id="p-tz" name="timezone" value="{{.Timezone}}" required list="tz-list" placeholder="Europe/Berlin"{{if index .Errors "timezone"}} aria-invalid="true" aria-describedby="p-tz-err"{{end}}>
         <datalist id="tz-list">{{range $d.Zones}}<option value="{{.}}">{{end}}</datalist>
-        {{with index .Errors "timezone"}}<p class="note error" id="p-tz-err">{{.}}</p>{{end}}
+        {{with index .Errors "timezone"}}<p class="note color-fg-danger" id="p-tz-err">{{.}}</p>{{end}}
       </div>
       {{$sel := .ProxyID}}
       <div class="form-group{{if index .Errors "proxy_id"}} errored{{end}}">
@@ -70,7 +74,7 @@
           <option value="0">— direkt, ohne Proxy —</option>
           {{range $d.Proxies}}<option value="{{.ID}}"{{if eq .ID $sel}} selected{{end}}>{{.Name}} ({{.Server}})</option>{{end}}
         </select>
-        {{with index .Errors "proxy_id"}}<p class="note error" id="p-proxy-err">{{.}}</p>{{end}}
+        {{with index .Errors "proxy_id"}}<p class="note color-fg-danger" id="p-proxy-err">{{.}}</p>{{end}}
       </div>
       <div class="form-checkbox">
         <label><input type="checkbox" name="humanize" value="1"{{if .Humanize}} checked{{end}}> Mausbewegungen glätten (humanize)</label>
@@ -85,6 +89,7 @@
 <div class="Box mb-3">
   <div class="Box-header"><h2 class="h5 mb-0">Proxies</h2></div>
   {{if $d.Proxies}}
+  <div class="stj-table-scroll">
   <table class="Table">
     <thead><tr><th>Name</th><th>Server</th><th>Benutzer</th><th>Passwort</th><th><span class="sr-only">Aktionen</span></th></tr></thead>
     <tbody>
@@ -96,18 +101,21 @@
         <td>{{if .HasPassword}}gesetzt{{else}}<span class="color-fg-muted">keins</span>{{end}}</td>
         <td class="text-right">
           <a class="btn btn-sm" href="/browser?edit_proxy={{.ID}}#proxy-form">Bearbeiten</a>
-          <details class="d-inline-block">
-            <summary class="btn btn-sm btn-danger">Löschen</summary>
-            <form method="post" action="/browser/proxies/{{.ID}}/delete" class="mt-1">
-              <span class="note">Proxy „{{.Name}}“ löschen?</span>
-              <button class="btn btn-sm btn-danger" type="submit">Ja, löschen</button>
+          <button class="btn btn-sm btn-danger" type="button" popovertarget="del-proxy-{{.ID}}">Löschen</button>
+          <dialog popover id="del-proxy-{{.ID}}" class="Box p-3 text-left" aria-labelledby="del-proxy-{{.ID}}-t">
+            <h3 class="h5" id="del-proxy-{{.ID}}-t">Proxy „{{.Name}}“ löschen?</h3>
+            <p class="color-fg-muted">Das gespeicherte Passwort wird mit gelöscht. Profile mit diesem Proxy müssen vorher umgestellt werden.</p>
+            <form method="post" action="/browser/proxies/{{.ID}}/delete" class="d-inline">
+              <button class="btn btn-sm btn-danger" type="submit">Löschen</button>
             </form>
-          </details>
+            <button class="btn btn-sm" type="button" popovertarget="del-proxy-{{.ID}}" popovertargetaction="hide">Abbrechen</button>
+          </dialog>
         </td>
       </tr>
       {{end}}
     </tbody>
   </table>
+  </div>
   {{else}}
   <div class="Box-body color-fg-muted">Kein Proxy. Profile verbinden sich dann direkt.</div>
   {{end}}
@@ -121,24 +129,24 @@
       <div class="form-group{{if index .Errors "name"}} errored{{end}}">
         <label class="form-label" for="x-name">Name</label>
         <input class="form-control input-block" id="x-name" name="name" value="{{.Name}}" required maxlength="100"{{if index .Errors "name"}} aria-invalid="true" aria-describedby="x-name-err"{{end}}>
-        {{with index .Errors "name"}}<p class="note error" id="x-name-err">{{.}}</p>{{end}}
+        {{with index .Errors "name"}}<p class="note color-fg-danger" id="x-name-err">{{.}}</p>{{end}}
       </div>
       <div class="form-group{{if index .Errors "server"}} errored{{end}}">
         <label class="form-label" for="x-server">Server</label>
-        <input class="form-control input-block" id="x-server" name="server" value="{{.Server}}" required maxlength="300" pattern="(http|https|socks5)://[^/@\s]+:[0-9]{1,5}/?" placeholder="socks5://proxy.example:1080" aria-describedby="x-server-note{{if index .Errors "server"}} x-server-err{{end}}"{{if index .Errors "server"}} aria-invalid="true"{{end}}>
+        <input class="form-control input-block" id="x-server" name="server" value="{{.Server}}" required maxlength="300" pattern="(http|https|socks5)://[^\/@\s]+:[0-9]{1,5}/?" placeholder="socks5://proxy.example:1080" aria-describedby="x-server-note{{if index .Errors "server"}} x-server-err{{end}}"{{if index .Errors "server"}} aria-invalid="true"{{end}}>
         <p class="note" id="x-server-note"><code>http</code>, <code>https</code> oder <code>socks5</code>, mit Port, ohne Zugangsdaten.</p>
-        {{with index .Errors "server"}}<p class="note error" id="x-server-err">{{.}}</p>{{end}}
+        {{with index .Errors "server"}}<p class="note color-fg-danger" id="x-server-err">{{.}}</p>{{end}}
       </div>
       <div class="form-group{{if index .Errors "username"}} errored{{end}}">
         <label class="form-label" for="x-user">Benutzer (optional)</label>
         <input class="form-control input-block" id="x-user" name="username" value="{{.Username}}" maxlength="200" autocomplete="off"{{if index .Errors "username"}} aria-invalid="true" aria-describedby="x-user-err"{{end}}>
-        {{with index .Errors "username"}}<p class="note error" id="x-user-err">{{.}}</p>{{end}}
+        {{with index .Errors "username"}}<p class="note color-fg-danger" id="x-user-err">{{.}}</p>{{end}}
       </div>
       <div class="form-group{{if index .Errors "password"}} errored{{end}}">
         <label class="form-label" for="x-pass">Passwort (optional)</label>
         <input class="form-control input-block" id="x-pass" name="password" type="password" value="" maxlength="500" autocomplete="new-password" aria-describedby="x-pass-note{{if index .Errors "password"}} x-pass-err{{end}}"{{if index .Errors "password"}} aria-invalid="true"{{end}}>
         <p class="note" id="x-pass-note">Wird nur in <code>secrets.json</code> gespeichert und nie wieder angezeigt.{{if .ID}} Leer lassen, um das gespeicherte Passwort zu behalten.{{end}}</p>
-        {{with index .Errors "password"}}<p class="note error" id="x-pass-err">{{.}}</p>{{end}}
+        {{with index .Errors "password"}}<p class="note color-fg-danger" id="x-pass-err">{{.}}</p>{{end}}
       </div>
       {{if and .ID .HasPassword}}
       <div class="form-checkbox">
@@ -167,7 +175,7 @@
       <div class="form-group{{if index $d.ResetErrors "confirm"}} errored{{end}}">
         <label class="form-label" for="confirm">Zur Bestätigung <code>{{$d.Confirm}}</code> eingeben</label>
         <input class="form-control input-block" id="confirm" name="confirm" autocomplete="off" required pattern="{{$d.Confirm}}"{{if index $d.ResetErrors "confirm"}} aria-invalid="true" aria-describedby="confirm-err"{{end}}>
-        {{with index $d.ResetErrors "confirm"}}<p class="note error" id="confirm-err">{{.}}</p>{{end}}
+        {{with index $d.ResetErrors "confirm"}}<p class="note color-fg-danger" id="confirm-err">{{.}}</p>{{end}}
       </div>
       <button class="btn btn-danger" type="submit">Browserdaten löschen</button>
     </form>

@@ -102,3 +102,15 @@ func TestCookieWritesNeedSameOrigin(t *testing.T) {
 		t.Fatalf("no headers = %d", code)
 	}
 }
+
+func TestLoginPageHasForm(t *testing.T) {
+	_, srv := newTestAPI(t)
+	resp, err := http.Get(srv.URL + "/login")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if b := readBody(t, resp); !strings.Contains(b, `name="token"`) || !strings.Contains(b, "mcp.token") {
+		t.Fatalf("login page = %q", b)
+	}
+}
