@@ -21,6 +21,7 @@ func (a *API) uiMux() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", a.dashboard)
 	mux.HandleFunc("POST /runs", a.uiRunStart)
+	mux.HandleFunc("POST /search-profiles", a.uiSearchProfileCreate)
 	mux.HandleFunc("POST /runs/{id}/{action}", a.uiRunAction)
 	mux.HandleFunc("GET /jobs", a.jobsPage)
 	mux.HandleFunc("GET /applications", a.applicationsPage)

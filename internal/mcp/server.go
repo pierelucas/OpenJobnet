@@ -171,7 +171,11 @@ func (s *Server) register() {
 			if in.Mode != "search" && in.Mode != "generate" {
 				return nil, runOut{}, errText("mode muss search oder generate sein")
 			}
-			id, err := s.App.Store.CreateRun(ctx, in.PortalID, in.SearchProfileID, in.Mode, 0, in.BrowserProfileID)
+			portal, err := s.App.RunPortal(ctx, in.PortalID, in.SearchProfileID)
+			if err != nil {
+				return nil, runOut{}, err
+			}
+			id, err := s.App.Store.CreateRun(ctx, portal, in.SearchProfileID, in.Mode, 0, in.BrowserProfileID)
 			if err != nil {
 				return nil, runOut{}, err
 			}

@@ -32,6 +32,8 @@ func (a *API) apiMux() http.Handler {
 	mux.HandleFunc("GET /api/jobs", a.apiJobs)
 	mux.HandleFunc("GET /api/jobs/{id}", a.apiJob)
 	mux.HandleFunc("POST /api/jobs/enrich", a.apiJobsEnrich)
+	mux.HandleFunc("GET /api/search-profiles", a.apiSearchProfiles)
+	mux.HandleFunc("POST /api/search-profiles", a.apiSearchProfiles)
 	mux.HandleFunc("GET /api/runs", a.apiRuns)
 	mux.HandleFunc("POST /api/runs", a.apiRuns)
 	mux.HandleFunc("POST /api/runs/{id}/{action}", a.apiRunAction)

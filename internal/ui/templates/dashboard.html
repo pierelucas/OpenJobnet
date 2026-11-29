@@ -32,15 +32,9 @@
   <div class="Box-body">
     <form method="post" action="/runs">
       <div class="form-group">
-        <label class="form-label" for="run-portal">Portal</label>
-        <select class="form-control input-block" id="run-portal" name="portal_id">
-          <option value="arbeitsagentur">Arbeitsagentur</option>
-        </select>
-      </div>
-      <div class="form-group">
-        <label class="form-label" for="run-profile">Suchprofil</label>
+        <label class="form-label" for="run-profile">Suchprofil (bestimmt das Portal)</label>
         <select class="form-control input-block" id="run-profile" name="search_profile_id">
-          {{range .Data.Profiles}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
+          {{range .Data.Profiles}}<option value="{{.ID}}">{{.Name}} · {{.PortalID}}</option>{{end}}
         </select>
       </div>
       <div class="form-group">
@@ -67,6 +61,37 @@
         <p class="note" id="run-browser-note">Ohne Profil bleiben Stellen ohne Adresse in der API auf <code>needs_contact</code>. <a href="/browser">Profile verwalten</a></p>
       </div>
       <button class="btn btn-primary" type="submit">Lauf starten</button>
+    </form>
+  </div>
+</div>
+
+<div class="Box mt-4">
+  <div class="Box-header"><h2 class="h5 mb-0">Suchprofil anlegen</h2></div>
+  <div class="Box-body">
+    <form method="post" action="/search-profiles">
+      <div class="form-group">
+        <label class="form-label" for="sp-portal">Portal</label>
+        <select class="form-control input-block" id="sp-portal" name="portal_id">
+          {{range .Data.Portals}}<option value="{{.id}}">{{.name}}</option>{{end}}
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="sp-name">Name</label>
+        <input class="form-control input-block" id="sp-name" name="name" required maxlength="80">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="sp-was">Was (Stichwort)</label>
+        <input class="form-control input-block" id="sp-was" name="was" maxlength="120">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="sp-wo">Wo (Ort oder PLZ)</label>
+        <input class="form-control input-block" id="sp-wo" name="wo" maxlength="80">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="sp-km">Umkreis in km</label>
+        <input class="form-control input-block" id="sp-km" name="umkreis_km" type="number" min="0" max="100" value="25">
+      </div>
+      <button class="btn" type="submit">Suchprofil anlegen</button>
     </form>
   </div>
 </div>

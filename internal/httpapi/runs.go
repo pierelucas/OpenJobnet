@@ -2,9 +2,11 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/pierelucas/SpamThatJob/internal/run"
 	"github.com/pierelucas/SpamThatJob/internal/store"
@@ -30,6 +32,14 @@ func (b runBody) valid() bool {
 }
 
 func (a *API) startRun(w http.ResponseWriter, r *http.Request, body runBody, actor string) {
+	if body.SearchProfileID != 0 {
+		portal, err := a.App.RunPortal(r.Context(), body.PortalID, body.SearchProfileID)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "bad_run", err.Error())
+			return
+		}
+		body.PortalID = portal
+	}
 	if !body.valid() {
 		writeError(w, http.StatusBadRequest, "bad_run", "portal_id, search_profile_id und ein gültiger Modus sind Pflicht")
 		return
@@ -126,6 +136,7 @@ type dashboardData struct {
 	Profiles []store.SearchProfile
 	Accounts []store.Account
 	Browsers []store.BrowserProfile
+	Portals  []map[string]any
 }
 
 func (a *API) dashboard(w http.ResponseWriter, r *http.Request) {
@@ -150,7 +161,8 @@ func (a *API) dashboard(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	data := dashboardData{Profiles: profiles, Accounts: accounts, Browsers: browsers}
+	portals, _ := a.App.PortalList(r.Context())
+	data := dashboardData{Profiles: profiles, Accounts: accounts, Browsers: browsers, Portals: portals}
 	if ok {
 		data.HasRun = true
 		data.Run = active
@@ -174,8 +186,16 @@ func (a *API) uiRunStart(w http.ResponseWriter, r *http.Request) {
 		SMTPAccountID:    accountID,
 		BrowserProfileID: browserID,
 	}
+	if profileID != 0 {
+		portal, err := a.App.RunPortal(r.Context(), body.PortalID, profileID)
+		if err != nil {
+			redirectMsg(w, r, "/", "Suchprofil passt nicht: "+err.Error(), "error")
+			return
+		}
+		body.PortalID = portal
+	}
 	if !body.valid() {
-		redirectMsg(w, r, "/", "Bitte Portal, Profil und Modus wählen.", "error")
+		redirectMsg(w, r, "/", "Bitte Profil und Modus wählen.", "error")
 		return
 	}
 	if body.Mode == "full_auto" && accountID == 0 {
@@ -224,3 +244,46 @@ func (a *API) jobsPage(w http.ResponseWriter, r *http.Request) {
 }
 
 var _ = run.Runner{}
+
+func (a *API) apiSearchProfiles(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet {
+		list, err := a.App.SearchProfiles(r.Context())
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "profiles", err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, list)
+		return
+	}
+	var in struct {
+		PortalID  string          `json:"portal_id"`
+		Name      string          `json:"name"`
+		QueryJSON json.RawMessage `json:"query"`
+	}
+	if !a.decode(w, r, &in) {
+		return
+	}
+	id, err := a.App.CreateSearchProfile(r.Context(), in.PortalID, in.Name, string(in.QueryJSON))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_profile", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"id": id})
+}
+
+func (a *API) uiSearchProfileCreate(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad form", http.StatusBadRequest)
+		return
+	}
+	km, _ := strconv.Atoi(r.FormValue("umkreis_km"))
+	q, _ := json.Marshal(map[string]any{
+		"was": strings.TrimSpace(r.FormValue("was")), "wo": strings.TrimSpace(r.FormValue("wo")),
+		"umkreis_km": km, "size": 25, "max_pages": 3,
+	})
+	if _, err := a.App.CreateSearchProfile(r.Context(), r.FormValue("portal_id"), r.FormValue("name"), string(q)); err != nil {
+		redirectMsg(w, r, "/", "Suchprofil nicht angelegt: "+err.Error(), "error")
+		return
+	}
+	redirectMsg(w, r, "/", "Suchprofil angelegt.", "success")
+}
