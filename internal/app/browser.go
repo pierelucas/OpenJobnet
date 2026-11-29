@@ -292,7 +292,12 @@ func (a *App) ResetBrowserProfile(ctx context.Context, id int64, confirm string)
 	if a.Handover != nil {
 		a.Handover.Stop()
 	}
-	return a.removeProfileDir(p.Dir, true)
+	a.portal.release()
+	if err := a.removeProfileDir(p.Dir, true); err != nil {
+		return err
+	}
+	// Cookies und Storage sind weg: Anmeldungen dieses Profils unbekannt.
+	return a.Store.ResetPortalSessions(ctx, id, "user")
 }
 
 // ErrConfirmMissing heißt: der Bestätigungstext stimmt nicht.

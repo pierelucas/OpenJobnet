@@ -170,3 +170,10 @@ func (s *Store) RunsWaitingForLogin(ctx context.Context, portalID string, profil
 	}
 	return out, rows.Err()
 }
+
+// CountRunsWithStatus zählt Läufe in einem Status.
+func (s *Store) CountRunsWithStatus(ctx context.Context, status string) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM runs WHERE status=?`, status).Scan(&n)
+	return n, err
+}

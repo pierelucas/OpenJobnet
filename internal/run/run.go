@@ -71,7 +71,7 @@ func (r *Runner) wasSearched(runID int64) bool {
 }
 
 // Execute läuft, bis der Lauf fertig ist, pausiert, gestoppt wird oder auf
-// `needs_human` trifft. Ein Fortsetzen nach „Weiter“ ruft Execute erneut auf;
+// `needs_human` bzw. `needs_login` trifft. Ein Fortsetzen nach „Weiter“ ruft Execute erneut auf;
 // die Suche wird dann nicht wiederholt.
 func (r *Runner) Execute(ctx context.Context, runID int64) error {
 	if !r.begin(runID) {
@@ -123,6 +123,13 @@ func (r *Runner) search(ctx context.Context, run store.Run, prov source.Provider
 			return true, nil
 		}
 		list, done, err := prov.Search(ctx, q, page)
+		if errors.Is(err, source.ErrLoginRequired) {
+			// Anmeldung abgelaufen: pausieren, nicht fehlschlagen. Nach dem
+			// Login-Handover setzt die App den Lauf fort.
+			r.App.MarkLoginExpired(ctx, run.PortalID, run.BrowserProfileID, "search")
+			_ = r.Store.Transition(ctx, "run", run.ID, "running", "needs_login", "search: login_expired", "daemon", "")
+			return true, nil
+		}
 		if errors.Is(err, source.ErrNeedsHuman) {
 			_ = r.Store.Transition(ctx, "run", run.ID, "running", "needs_human", "source", "daemon", "")
 			return true, nil
@@ -179,7 +186,7 @@ func (r *Runner) enrich(ctx context.Context, run store.Run) (bool, error) {
 			r.logf("enrich %d: %v", job.ID, err)
 			continue
 		}
-		if res.Status == "needs_human" {
+		if res.Status == "needs_human" || res.Status == "needs_login" {
 			return true, nil
 		}
 	}

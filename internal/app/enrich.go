@@ -48,12 +48,14 @@ type portalState struct {
 	portalID  string
 	actor     string
 	sessionID string
+	// login heißt: die Sitzung ist ein Login-Handover, keine Stelle.
+	login bool
 }
 
 func (p *portalState) acquire(jobID, runID, profileID int64, portalID string, spec source.PageSpec, actor, sid string) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.jobID != 0 {
+	if p.jobID != 0 || p.login {
 		return false
 	}
 	p.jobID, p.runID, p.profileID, p.portalID, p.spec, p.actor, p.sessionID = jobID, runID, profileID, portalID, spec, actor, sid
@@ -64,6 +66,25 @@ func (p *portalState) release() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.jobID, p.runID, p.profileID, p.portalID, p.spec, p.actor, p.sessionID = 0, 0, 0, "", source.PageSpec{}, "", ""
+	p.login = false
+}
+
+// acquireLogin hält den Browser für einen Login-Handover.
+func (p *portalState) acquireLogin(profileID int64, portalID, actor string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.jobID != 0 || p.login {
+		return false
+	}
+	p.login, p.profileID, p.portalID, p.actor = true, profileID, portalID, actor
+	return true
+}
+
+// loginState liefert Portal und Profil eines offenen Login-Handovers.
+func (p *portalState) loginState() (portalID string, profileID int64, ok bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.portalID, p.profileID, p.login
 }
 
 func (p *portalState) current() (jobID, runID, profileID int64, portalID string, spec source.PageSpec, actor, sid string) {
@@ -145,6 +166,8 @@ func (a *App) EnrichJob(ctx context.Context, jobID int64, opt EnrichOptions) (En
 		if err := a.Store.SaveEnrichment(ctx, jobID, detail.RawJSON, detail.ExternalURL, toNewContacts(detail.Contacts)); err != nil {
 			return res, err
 		}
+	case errors.Is(derr, source.ErrLoginRequired):
+		return a.pauseJobForLogin(ctx, job, opt, actor, "http")
 	case errors.Is(derr, source.ErrNeedsHuman):
 		// Kein JSON-Detail, der Browserweg entscheidet.
 	default:
@@ -174,6 +197,10 @@ func (a *App) enrichViaBrowser(ctx context.Context, job store.Job, prov source.P
 		a.portal.release()
 		return true, res, err
 	}
+	login, needsLogin := source.LoginOf(prov)
+	if needsLogin {
+		withLoginMarkers(&req, login)
+	}
 	st, err := a.Browser.PortalOpen(ctx, req)
 	if err != nil {
 		// Worker fehlt oder Sitzung scheiterte: kein Browserweg, Kanalwahl
@@ -182,6 +209,17 @@ func (a *App) enrichViaBrowser(ctx context.Context, job store.Job, prov source.P
 		_ = a.Browser.PortalClose(ctx)
 		a.portal.release()
 		return false, res, nil
+	}
+	if st.State == "needs_human" && st.Reason == "login" && needsLogin {
+		// Abgelaufene Anmeldung: kein Captcha-Handover, sondern Pause bis
+		// zum Login-Handover (Ein-Klick in der UI).
+		_ = a.Browser.PortalClose(ctx)
+		a.portal.release()
+		r, err := a.pauseJobForLogin(ctx, job, opt, actor, "dom")
+		return true, r, err
+	}
+	if needsLogin && st.State == "working" {
+		a.markSession(ctx, job.PortalID, opt.BrowserProfileID, "logged_in", "page_ok", "daemon")
 	}
 	if st.State == "needs_human" {
 		reason := st.Reason
@@ -311,7 +349,7 @@ func (a *App) ContinueHandover(ctx context.Context, jobID int64, actor string) (
 // Die Stelle bleibt `needs_human`, bis jemand sie neu anstößt.
 func (a *App) ReleasePortal(ctx context.Context) {
 	held, _, _, _, _, _, _ := a.portal.current()
-	if held == 0 {
+	if _, _, login := a.portal.loginState(); held == 0 && !login {
 		return
 	}
 	if a.Handover != nil {
