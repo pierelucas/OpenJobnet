@@ -1,0 +1,112 @@
+{
+ "id": "MTAwMDEtMTAwMDAwMDAwMC1TIDE",
+ "reference": "1000000000",
+ "documentId": "10001-1000000000-S",
+ "connectionPointId": 10001,
+ "source": "PES-GERMANY",
+ "creationDate": 1764000000000,
+ "lastModificationDate": 1764000000000,
+ "preferredLanguage": "de",
+ "jvProfiles": {
+  "de": {
+   "languageVersion": "de",
+   "title": "Fachkraft Lagerlogistik (m/w/d)",
+   "numberOfPosts": 1,
+   "euresFlag": false,
+   "positionOfferingCode": "directhire",
+   "positionScheduleCodes": [
+    "fulltime",
+    "parttime"
+   ],
+   "employmentPeriod": {
+    "startDate": 1764000000000,
+    "startDateText": null,
+    "endDate": null,
+    "endDateText": null,
+    "periodDescription": ""
+   },
+   "immediateStartIndicator": false,
+   "workingLanguageCodes": [],
+   "description": "<p>Wir suchen eine Fachkraft Lagerlogistik (m/w/d).</p>",
+   "locations": [
+    {
+     "countryCode": "DE",
+     "region": "DEA46",
+     "cityName": "Musterstadt",
+     "postalCode": "00000",
+     "addressLines": [],
+     "buildingAddress": null
+    }
+   ],
+   "requiredDrivingLicenses": [],
+   "employer": {
+    "name": "Arbeitgeber Beispiel GmbH",
+    "legalID": null,
+    "organisationSizeCode": "medium",
+    "organisationOwnershipTypeCode": null,
+    "website": null,
+    "sectorCodes": [
+     "H"
+    ],
+    "description": ""
+   },
+   "offeredRemunerationPackage": {
+    "description": "",
+    "remunerationBasisCode": null,
+    "benefitsSummaries": [],
+    "salaries": [
+     {
+      "minimumSalary": 1.0,
+      "maximumSalary": 2.0,
+      "referenceSalary": null,
+      "currencyCode": "EUR",
+      "payingIntervalCode": "month",
+      "remunerationTypeCode": "basepay"
+     }
+    ]
+   },
+   "applicationInstructions": [
+    "Bewerbungsart: Per E-Mail, Postalisch"
+   ],
+   "personContacts": [
+    {
+     "givenName": "Erika",
+     "familyName": "Musterfrau",
+     "communications": {
+      "addresses": [
+       {
+        "countryCode": "DE",
+        "region": "DEA46",
+        "cityName": null,
+        "postalCode": null,
+        "addressLines": [
+         "Musterweg 1"
+        ],
+        "buildingAddress": null
+       }
+      ],
+      "telephoneNumbers": [
+       {
+        "areaDialing": "0000",
+        "countryDialing": "+49",
+        "dialNumber": "000000"
+       }
+      ],
+      "mobileTelephoneNumbers": [],
+      "faxNumbers": [],
+      "telephoneInstantMessages": [],
+      "webInstantMessages": [],
+      "emails": [
+       {
+        "uri": "e.musterfrau@arbeitgeber.example"
+       }
+      ],
+      "webProfiles": []
+     }
+    }
+   ]
+  }
+ },
+ "translationType": "ORIGINAL",
+ "translation": null
+}
