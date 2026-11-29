@@ -220,6 +220,8 @@ Gebaut und mit `go test ./...`, `pytest worker` sowie einem Lauf gegen den echte
 - Schritt 7: MCP mit Streamable HTTP, Bearer, allen zwölf Werkzeugen aus §15 (`jobs_enrich` neu, auch als `POST /api/jobs/enrich`) und der verbindlichen Instruktion.
 - Schritt 8: Speicher- und Lastanzeige, Export-ZIP mit `gesendet` aus `sent_at` (Europe/Berlin mit Versatz), Logrotation.
 - Browser-Profile und Proxies: Formulare auf `/browser` mit Anlegen, Bearbeiten, Löschen (Dialog) und Feldfehlern; JSON-CRUD `/api/profiles`, `/api/proxies`, `/api/proxies/{id}/secret`, `POST /api/browser/reset` je Profil. Proxy-Passwort nur in `secrets.json`, nie in Antworten, Seiten oder Logs.
+- Konten: Anlegen, Bearbeiten (Passwortfelder leer = unverändert), Testen und Löschen in der UI.
+- UI-Login mit eigenem UI-Token und Server-Sitzungen, getrennt vom MCP-Bearer (ARCHITECTURE §3).
 - Portale laufen über `internal/source`: `Provider` (Suche, Detail, Kontakt-Extraktion) und `Registry`. Arbeitsagentur ist die erste Implementierung.
 
 ARCHITECTURE §6.1 beschreibt jetzt die v6-Suche und das v4-Detail; `pc/v5/jobs` antwortet seit 2026 mit 403, der v5-Parser bleibt als Rückfall.
@@ -228,4 +230,3 @@ Offen und bewusst nicht vorgetäuscht:
 
 - Camoufox ist in dieser Umgebung nicht installiert. Der Portal-Pfad ist mit Fakes und echten HTML-Ausschnitten getestet, aber nicht gegen einen echten Browser.
 - Die Kontaktdaten der Arbeitsagentur liegen hinter einer Sicherheitsabfrage. Ohne Mensch im Handover bleibt eine Stelle ohne Adresse in der API `needs_contact`.
-- Kontenbearbeitung in der UI (Ändern eines bestehenden Kontos) fehlt weiter; Anlegen, Testen und Löschen gehen.
