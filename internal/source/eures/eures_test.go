@@ -341,3 +341,35 @@ func TestFixturesAnonymised(t *testing.T) {
 		}
 	}
 }
+
+// Snapshot blockiert nicht, während eine Anfrage den Abstand abwartet.
+func TestSnapshotDuringWait(t *testing.T) {
+	f := &fakeEURES{body: fixture(t, "vacancy_none.json")}
+	c, clk, _ := newTestClient(t, f)
+	if _, err := c.Contacts(context.Background(), testID); err != nil {
+		t.Fatal(err)
+	}
+	waiting, release := make(chan struct{}), make(chan struct{})
+	c.Sleep = func(ctx context.Context, d time.Duration) error {
+		close(waiting)
+		<-release
+		return clk.sleep(ctx, d)
+	}
+	done := make(chan error, 1)
+	go func() { _, err := c.Contacts(context.Background(), testID); done <- err }()
+	<-waiting
+	got := make(chan State, 1)
+	go func() { got <- c.Snapshot(context.Background()) }()
+	select {
+	case st := <-got:
+		if st.RequestsToday != 1 {
+			t.Fatalf("snapshot = %+v", st)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Snapshot blockiert während des Wartens")
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}

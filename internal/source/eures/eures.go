@@ -96,6 +96,9 @@ type Client struct {
 	Now         func() time.Time
 	Sleep       func(ctx context.Context, d time.Duration) error
 
+	// reqMu reiht Anfragen (auch das Warten) nacheinander; mu schützt nur
+	// den Zustand, damit Snapshot während des Wartens nicht blockiert.
+	reqMu        sync.Mutex
 	mu           sync.Mutex
 	last         time.Time
 	backoffUntil time.Time
@@ -249,12 +252,15 @@ func pickProfile(v vacancy) (Profile, bool) {
 var captchaRe = regexp.MustCompile(`(?i)captcha|are you a robot|access denied|request rejected`)
 
 func (c *Client) fetch(ctx context.Context, id string) ([]byte, error) {
+	c.reqMu.Lock()
+	defer c.reqMu.Unlock()
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.blocked != "" {
+	blocked, until := c.blocked, c.backoffUntil
+	c.mu.Unlock()
+	if blocked != "" {
 		return nil, ErrBlocked
 	}
-	if now := c.now(); now.Before(c.backoffUntil) {
+	if now := c.now(); now.Before(until) {
 		return nil, ErrBackoff
 	}
 	if c.Counter != nil {
@@ -311,27 +317,38 @@ func (c *Client) fetch(ctx context.Context, id string) ([]byte, error) {
 	case resp.StatusCode == http.StatusNotFound:
 		return nil, ErrNotFound
 	case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusUnauthorized || resp.StatusCode >= 500:
+		c.mu.Lock()
 		c.startBackoff(resp.Header.Get("Retry-After"))
+		c.mu.Unlock()
 		return nil, fmt.Errorf("%w: http %d", ErrBackoff, resp.StatusCode)
 	case resp.StatusCode == http.StatusForbidden:
-		c.blocked = "http_403"
+		c.block("http_403")
 		return nil, fmt.Errorf("%w: http 403", ErrBlocked)
 	default:
 		return nil, fmt.Errorf("eures: http %d", resp.StatusCode)
 	}
 	mt, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
 	if mt != "application/json" {
-		c.blocked = "not_json"
+		reason := "not_json"
 		if captchaRe.Match(body) {
-			c.blocked = "captcha"
+			reason = "captcha"
 		}
-		return nil, fmt.Errorf("%w: %s", ErrBlocked, c.blocked)
+		c.block(reason)
+		return nil, fmt.Errorf("%w: %s", ErrBlocked, reason)
 	}
+	c.mu.Lock()
 	c.backoffStep = 0
+	c.mu.Unlock()
 	return body, nil
 }
 
-// startBackoff setzt die Wartezeit: exponentiell ab 1 min, höchstens 60 min;
+func (c *Client) block(reason string) {
+	c.mu.Lock()
+	c.blocked = reason
+	c.mu.Unlock()
+}
+
+// startBackoff setzt die Wartezeit (Aufrufer hält mu): exponentiell ab 1 min, höchstens 60 min;
 // ein größeres Retry-After (Sekunden) hat Vorrang, gedeckelt auf 24 h.
 func (c *Client) startBackoff(retryAfter string) {
 	c.backoffStep++
