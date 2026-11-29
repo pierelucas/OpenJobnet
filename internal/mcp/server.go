@@ -56,9 +56,19 @@ type jobGetIn struct {
 }
 
 type runIn struct {
-	PortalID        string `json:"portal_id" jsonschema:"Portal-ID, derzeit arbeitsagentur"`
-	SearchProfileID int64  `json:"search_profile_id" jsonschema:"ID des Suchprofils"`
-	Mode            string `json:"mode" jsonschema:"search oder generate"`
+	PortalID         string `json:"portal_id" jsonschema:"Portal-ID, derzeit arbeitsagentur"`
+	SearchProfileID  int64  `json:"search_profile_id" jsonschema:"ID des Suchprofils"`
+	Mode             string `json:"mode" jsonschema:"search oder generate"`
+	BrowserProfileID int64  `json:"browser_profile_id,omitempty" jsonschema:"optional: Browser-Profil für die Detailseite"`
+}
+
+type enrichIn struct {
+	IDs              []int64 `json:"ids" jsonschema:"Stellen-IDs, höchstens 100"`
+	BrowserProfileID int64   `json:"browser_profile_id,omitempty" jsonschema:"optional: Browser-Profil für die Detailseite"`
+}
+
+type enrichOut struct {
+	Results []app.EnrichResult `json:"results"`
 }
 
 type idsIn struct {
@@ -148,7 +158,7 @@ func (s *Server) register() {
 			if in.Mode != "search" && in.Mode != "generate" {
 				return nil, runOut{}, errText("mode muss search oder generate sein")
 			}
-			id, err := s.App.Store.CreateRun(ctx, in.PortalID, in.SearchProfileID, in.Mode, 0, 0)
+			id, err := s.App.Store.CreateRun(ctx, in.PortalID, in.SearchProfileID, in.Mode, 0, in.BrowserProfileID)
 			if err != nil {
 				return nil, runOut{}, err
 			}
@@ -156,6 +166,15 @@ func (s *Server) register() {
 				go func() { _ = s.Runner.Execute(context.Background(), id) }()
 			}
 			return nil, runOut{RunID: id}, nil
+		})
+
+	sdk.AddTool(s.srv, &sdk.Tool{Name: "jobs_enrich", Description: "Reichert Stellen über die Detailseite an. Ohne veröffentlichte Adresse bleibt die Stelle needs_contact; bei needs_human nenne den Handover-Pfad."},
+		func(ctx context.Context, req *sdk.CallToolRequest, in enrichIn) (*sdk.CallToolResult, enrichOut, error) {
+			if len(in.IDs) == 0 || len(in.IDs) > 100 {
+				return nil, enrichOut{}, errText("1 bis 100 IDs")
+			}
+			res := s.App.EnrichJobs(ctx, in.IDs, app.EnrichOptions{BrowserProfileID: in.BrowserProfileID, Actor: "agent", SessionID: sessionID(req)})
+			return nil, enrichOut{Results: res}, nil
 		})
 
 	sdk.AddTool(s.srv, &sdk.Tool{Name: "drafts_generate", Description: "Erzeugt Entwürfe, sendet nicht."},
@@ -198,8 +217,8 @@ func (s *Server) register() {
 			if run, ok, err := s.App.Store.ActiveRun(ctx); err == nil && ok {
 				out.ActiveRun = run.ID
 				out.RunStatus = run.Status
-				if run.Status == "needs_human" {
-					out.Handover = "/handover/" + itoa(run.ID)
+				if job := s.App.PortalHolder(); run.Status == "needs_human" && job != 0 {
+					out.Handover = "/handover/" + itoa(job)
 				}
 			}
 			out.CanSend, _ = s.App.AgentMaySend(ctx)
@@ -276,6 +295,9 @@ func (s *Server) transitionActive(ctx context.Context, from, to string) (*sdk.Ca
 	}
 	if err := s.App.Transition(ctx, "run", run.ID, from, to, "agent", "agent", ""); err != nil {
 		return nil, okOut{}, err
+	}
+	if to == "stopped" {
+		s.App.ReleasePortalForRun(ctx, run.ID)
 	}
 	return nil, okOut{OK: true}, nil
 }

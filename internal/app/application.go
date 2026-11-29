@@ -248,8 +248,19 @@ func (a *App) DeleteRule(ctx context.Context, id int64) error {
 	return a.Store.DeleteRule(ctx, id)
 }
 
+// PortalList zeigt nur Portale mit registriertem Adapter (§4.1, §19).
 func (a *App) PortalList(ctx context.Context) ([]map[string]any, error) {
-	return a.Store.PortalList(ctx)
+	list, err := a.Store.PortalList(ctx)
+	if err != nil || a.Sources == nil {
+		return list, err
+	}
+	out := list[:0]
+	for _, p := range list {
+		if id, _ := p["id"].(string); a.Sources.Has(id) {
+			out = append(out, p)
+		}
+	}
+	return out, nil
 }
 
 func (a *App) ActiveCV(ctx context.Context) (int64, bool, error) {

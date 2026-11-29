@@ -189,3 +189,30 @@ func TestAPISettingsRejectsIncompleteSender(t *testing.T) {
 		t.Fatalf("sender = %d", resp.StatusCode)
 	}
 }
+
+func bearerJSON(t *testing.T, method, u, body string) *http.Response {
+	t.Helper()
+	req, _ := http.NewRequest(method, u, strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer t0ken")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { resp.Body.Close() })
+	return resp
+}
+
+func TestHandoverContinueWithoutHandover(t *testing.T) {
+	_, srv := newTestAPI(t)
+	if resp := bearerJSON(t, http.MethodPost, srv.URL+"/api/handover/5/continue", ""); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("continue = %d", resp.StatusCode)
+	}
+}
+
+func TestJobsEnrichAPIValidatesIDs(t *testing.T) {
+	_, srv := newTestAPI(t)
+	if resp := bearerJSON(t, http.MethodPost, srv.URL+"/api/jobs/enrich", `{"ids":[]}`); resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("enrich = %d", resp.StatusCode)
+	}
+}

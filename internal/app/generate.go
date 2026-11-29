@@ -23,28 +23,38 @@ var (
 )
 
 // ClassifyJob setzt Kanal und Status aus den vorhandenen Kontakten. Es wird
-// keine Adresse konstruiert.
+// keine Adresse konstruiert. Nur `found` (ohne Detail) und `enriched` werden
+// eingeordnet; `ready`, `blocked`, `skipped`, `needs_human` und
+// `needs_contact` bleiben, wie sie sind. Statuswechsel laufen über
+// TransitionJob und schreiben Ereignisse.
 func (a *App) ClassifyJob(ctx context.Context, jobID int64) (string, error) {
 	job, err := a.Store.Job(ctx, jobID)
 	if err != nil {
 		return "", err
 	}
-	contacts, err := a.Store.Contacts(ctx, jobID)
+	switch job.Status {
+	case "found":
+		if err := a.Store.TransitionJob(ctx, jobID, "found", "enriched", "", "classify", "daemon", ""); err != nil {
+			return "", err
+		}
+	case "enriched":
+	default:
+		return job.Status, nil
+	}
+	return a.classifyEnriched(ctx, jobID, "daemon", "")
+}
+
+// classifyEnriched ist die Kanalwahl aus §5.1 für eine `enriched` Stelle.
+func (a *App) classifyEnriched(ctx context.Context, jobID int64, actor, sid string) (string, error) {
+	job, err := a.Store.Job(ctx, jobID)
 	if err != nil {
 		return "", err
 	}
-	email := ""
-	for _, c := range contacts {
-		if c.Kind == "email" && c.IsApplication {
-			email = c.Value
-			break
-		}
-	}
+	email, _ := a.Store.ApplicationEmail(ctx, jobID)
 	preferEmail := true
 	if v, ok, _ := a.Store.Setting(ctx, "prefer_email"); ok && v == "0" {
 		preferEmail = false
 	}
-
 	channel, status := "", ""
 	switch {
 	case email != "" && preferEmail:
@@ -54,7 +64,7 @@ func (a *App) ClassifyJob(ctx context.Context, jobID int64) (string, error) {
 	default:
 		status = "needs_contact"
 	}
-	if err := a.Store.SetJobChannelStatus(ctx, jobID, channel, status); err != nil {
+	if err := a.Store.TransitionJob(ctx, jobID, "enriched", status, channel, "channel", actor, sid); err != nil {
 		return "", err
 	}
 	return status, nil

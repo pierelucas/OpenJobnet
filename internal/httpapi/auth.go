@@ -3,6 +3,7 @@ package httpapi
 import (
 	"net/http"
 	"net/url"
+	"strings"
 	"sync"
 
 	"github.com/pierelucas/SpamThatJob/internal/app"
@@ -145,4 +146,17 @@ func (a *API) renderLogin(w http.ResponseWriter, status int, message string) {
 		Flash: message,
 		Data:  a.App.TokenPath,
 	})
+}
+
+// isAgent sagt, ob die Anfrage mit dem Bearer kommt. Der Bearer ist der Weg
+// von MCP-Clients und Agenten; die Control-UI spricht nur mit dem Cookie.
+func isAgent(r *http.Request) bool {
+	return strings.TrimSpace(r.Header.Get("Authorization")) != ""
+}
+
+func actorOf(r *http.Request) string {
+	if isAgent(r) {
+		return "agent"
+	}
+	return "user"
 }

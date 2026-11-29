@@ -2,9 +2,9 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strconv"
-	"strings"
 
 	"github.com/pierelucas/SpamThatJob/internal/run"
 	"github.com/pierelucas/SpamThatJob/internal/store"
@@ -49,9 +49,8 @@ func (a *API) startRun(w http.ResponseWriter, r *http.Request, body runBody, act
 	}
 	if a.Runner != nil {
 		go func() {
-			if err := a.Runner.Execute(context.Background(), id); err != nil {
-				writeError(w, http.StatusInternalServerError, "run", err.Error())
-			}
+			// Der Handler ist hier schon fertig; Fehler stehen im Lauf und im Log.
+			_ = a.Runner.Execute(context.Background(), id)
 		}()
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"id": id})
@@ -75,16 +74,27 @@ func (a *API) apiRuns(w http.ResponseWriter, r *http.Request) {
 	if !a.decode(w, r, &body) {
 		return
 	}
-	actor := "user"
-	if strings.TrimSpace(r.Header.Get("Authorization")) != "" {
-		actor = "agent"
-	}
-	a.startRun(w, r, body, actor)
+	a.startRun(w, r, body, actorOf(r))
 }
 
 func (a *API) apiRunAction(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	action := r.PathValue("action")
+	if err := a.runAction(r.Context(), id, r.PathValue("action"), actorOf(r)); err != nil {
+		code := http.StatusConflict
+		if errors.Is(err, errUnknownAction) {
+			code = http.StatusNotFound
+		}
+		writeError(w, code, "run", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+var errUnknownAction = errors.New("unbekannte Aktion")
+
+// runAction ist Pause, Fortsetzen oder Stopp für API und UI. Stopp gibt den
+// Browser frei und beendet einen offenen Handover.
+func (a *API) runAction(ctx context.Context, id int64, action, actor string) error {
 	from, to := "", ""
 	switch action {
 	case "pause":
@@ -94,19 +104,18 @@ func (a *API) apiRunAction(w http.ResponseWriter, r *http.Request) {
 	case "stop":
 		from, to = "", "stopped"
 	default:
-		writeError(w, http.StatusNotFound, "not_found", "unbekannte Aktion")
-		return
+		return errUnknownAction
 	}
-	if err := a.App.Transition(r.Context(), "run", id, from, to, action, "user", ""); err != nil {
-		writeError(w, http.StatusConflict, "run", err.Error())
-		return
+	if err := a.App.Transition(ctx, "run", id, from, to, action, actor, ""); err != nil {
+		return err
+	}
+	if to == "stopped" {
+		a.App.ReleasePortalForRun(ctx, id)
 	}
 	if to == "running" && a.Runner != nil {
-		go func() {
-			_ = a.Runner.Execute(context.Background(), id)
-		}()
+		go func() { _ = a.Runner.Execute(context.Background(), id) }()
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	return nil
 }
 
 // UI
@@ -116,6 +125,7 @@ type dashboardData struct {
 	Run      store.Run
 	Profiles []store.SearchProfile
 	Accounts []store.Account
+	Browsers []store.BrowserProfile
 }
 
 func (a *API) dashboard(w http.ResponseWriter, r *http.Request) {
@@ -135,7 +145,12 @@ func (a *API) dashboard(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	data := dashboardData{Profiles: profiles, Accounts: accounts}
+	browsers, err := a.App.BrowserProfiles(r.Context())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	data := dashboardData{Profiles: profiles, Accounts: accounts, Browsers: browsers}
 	if ok {
 		data.HasRun = true
 		data.Run = active
@@ -151,11 +166,13 @@ func (a *API) uiRunStart(w http.ResponseWriter, r *http.Request) {
 	}
 	profileID, _ := strconv.ParseInt(r.FormValue("search_profile_id"), 10, 64)
 	accountID, _ := strconv.ParseInt(r.FormValue("smtp_account_id"), 10, 64)
+	browserID, _ := strconv.ParseInt(r.FormValue("browser_profile_id"), 10, 64)
 	body := runBody{
-		PortalID:        r.FormValue("portal_id"),
-		SearchProfileID: profileID,
-		Mode:            r.FormValue("mode"),
-		SMTPAccountID:   accountID,
+		PortalID:         r.FormValue("portal_id"),
+		SearchProfileID:  profileID,
+		Mode:             r.FormValue("mode"),
+		SMTPAccountID:    accountID,
+		BrowserProfileID: browserID,
 	}
 	if !body.valid() {
 		redirectMsg(w, r, "/", "Bitte Portal, Profil und Modus wählen.", "error")
@@ -165,7 +182,7 @@ func (a *API) uiRunStart(w http.ResponseWriter, r *http.Request) {
 		redirectMsg(w, r, "/", "Full Auto braucht ein Mailkonto.", "error")
 		return
 	}
-	id, err := a.App.Store.CreateRun(r.Context(), body.PortalID, body.SearchProfileID, body.Mode, accountID, 0)
+	id, err := a.App.Store.CreateRun(r.Context(), body.PortalID, body.SearchProfileID, body.Mode, accountID, browserID)
 	if err != nil {
 		redirectMsg(w, r, "/", err.Error(), "error")
 		return
@@ -179,24 +196,9 @@ func (a *API) uiRunStart(w http.ResponseWriter, r *http.Request) {
 func (a *API) uiRunAction(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	action := r.PathValue("action")
-	from, to := "", ""
-	switch action {
-	case "pause":
-		from, to = "running", "paused"
-	case "resume":
-		from, to = "paused", "running"
-	case "stop":
-		from, to = "", "stopped"
-	default:
-		redirectMsg(w, r, "/", "Unbekannte Aktion.", "error")
-		return
-	}
-	if err := a.App.Transition(r.Context(), "run", id, from, to, action, "user", ""); err != nil {
+	if err := a.runAction(r.Context(), id, action, "user"); err != nil {
 		redirectMsg(w, r, "/", err.Error(), "error")
 		return
-	}
-	if to == "running" && a.Runner != nil {
-		go func() { _ = a.Runner.Execute(context.Background(), id) }()
 	}
 	redirectMsg(w, r, "/", "Lauf "+action+".", "success")
 }

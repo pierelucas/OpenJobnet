@@ -80,13 +80,6 @@ func (s *Store) ApplicationEmail(ctx context.Context, jobID int64) (string, erro
 	return v, err
 }
 
-func (s *Store) SetJobChannelStatus(ctx context.Context, jobID int64, channel, status string) error {
-	_, err := s.db.ExecContext(ctx,
-		`UPDATE jobs SET channel=?, status=?, updated_at=? WHERE id=?`,
-		nullString(channel), status, time.Now().UTC().Format(time.RFC3339), jobID)
-	return err
-}
-
 func (s *Store) Jobs(ctx context.Context, status, search string) ([]JobRow, error) {
 	query := `SELECT id, portal_id, external_id, COALESCE(title,''), COALESCE(company,''),
 	                 COALESCE(location,''), COALESCE(url,''), status, COALESCE(channel,''), created_at

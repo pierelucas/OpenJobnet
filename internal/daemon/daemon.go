@@ -23,6 +23,7 @@ import (
 	"github.com/pierelucas/SpamThatJob/internal/queue"
 	"github.com/pierelucas/SpamThatJob/internal/run"
 	"github.com/pierelucas/SpamThatJob/internal/secret"
+	"github.com/pierelucas/SpamThatJob/internal/source"
 	"github.com/pierelucas/SpamThatJob/internal/source/arbeitsagentur"
 	"github.com/pierelucas/SpamThatJob/internal/store"
 	"github.com/pierelucas/SpamThatJob/worker"
@@ -107,12 +108,27 @@ func (d *Daemon) Run(ctx context.Context) error {
 		Printer:  d.worker,
 	}
 
+	// Portal-Register: jeder Provider wird hier registriert und beim Start
+	// nach `portals` geschrieben (§4.1).
+	sources := source.NewRegistry(arbeitsagentur.New())
+	if err := syncPortals(ctx, st, sources); err != nil {
+		return err
+	}
+
+	handoverManager := &handover.Manager{}
+	defer handoverManager.Stop()
+
 	d.app = &app.App{
 		Store:       st,
 		DataDir:     d.cfg.DataDir,
 		SecretsPath: secretsPath,
 		TokenPath:   tokenPath,
 		Renderer:    renderer,
+		Sources:     sources,
+		Browser:     d.worker,
+		Handover:    handoverManager,
+		Headless:    d.Headless,
+		Log:         log.Default(),
 	}
 
 	d.queue = queue.New(st, secretsPath, nil)
@@ -126,19 +142,16 @@ func (d *Daemon) Run(ctx context.Context) error {
 	}
 
 	runner := &run.Runner{
-		Store:  st,
-		App:    d.app,
-		Source: arbeitsagentur.New(),
-		Queue:  d.queue,
-		Log:    log.Default(),
+		Store:   st,
+		App:     d.app,
+		Sources: sources,
+		Queue:   d.queue,
+		Log:     log.Default(),
 	}
 
 	mcpServer := mcpserver.New(d.app, d.queue, runner, d.version)
 
 	sampler := &metrics.Sampler{DataDir: d.cfg.DataDir, GatewayPID: os.Getpid(), WorkerPID: d.worker.PID}
-	handoverManager := &handover.Manager{}
-	defer handoverManager.Stop()
-
 	d.api = &httpapi.API{
 		App:      d.app,
 		Queue:    d.queue,
@@ -178,6 +191,15 @@ func (d *Daemon) Run(ctx context.Context) error {
 		}
 		return err
 	}
+}
+
+func syncPortals(ctx context.Context, st *store.Store, reg *source.Registry) error {
+	infos := reg.Infos()
+	rows := make([]store.PortalInfo, 0, len(infos))
+	for _, i := range infos {
+		rows = append(rows, store.PortalInfo{ID: i.ID, Name: i.Name, CanSearch: i.CanSearch, CanEmail: i.CanEmail, NeedsLogin: i.NeedsLogin})
+	}
+	return st.SyncPortals(ctx, rows)
 }
 
 func prepareDirs(dataDir string) error {

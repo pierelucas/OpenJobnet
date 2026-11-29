@@ -25,6 +25,14 @@ func (fakeSource) Search(ctx context.Context, q source.Query, page int) ([]sourc
 func (fakeSource) Enrich(ctx context.Context, job store.Job) (source.Detail, error) {
 	return source.Detail{}, source.ErrNeedsHuman
 }
+func (fakeSource) Info() source.Info { return source.Info{ID: "arbeitsagentur", Name: "Fake"} }
+func (fakeSource) ParseQuery(s string) (source.Query, error) {
+	return source.Query{MaxPages: 1, Size: 25}, nil
+}
+func (fakeSource) DetailPage(store.Job) source.PageSpec { return source.PageSpec{} }
+func (fakeSource) ContactsFromPage([]source.PageCandidate) []source.Contact {
+	return nil
+}
 
 type fakePrinter struct{}
 
@@ -112,7 +120,7 @@ func TestRunnerGenerateDraftsApplication(t *testing.T) {
 		},
 	}
 
-	r := &Runner{Store: st, App: a, Source: fakeSource{}}
+	r := &Runner{Store: st, App: a, Sources: source.NewRegistry(fakeSource{})}
 	if err := r.Execute(ctx, runID); err != nil {
 		t.Fatal(err)
 	}

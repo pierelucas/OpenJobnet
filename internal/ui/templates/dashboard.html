@@ -57,6 +57,14 @@
           {{range .Data.Accounts}}<option value="{{.ID}}">{{.Label}} ({{.FromAddress}})</option>{{end}}
         </select>
       </div>
+      <div class="form-group">
+        <label class="form-label" for="run-browser">Browser-Profil (Detailseite, Handover)</label>
+        <select class="form-control input-block" id="run-browser" name="browser_profile_id" aria-describedby="run-browser-note">
+          <option value="0">— keines: nur Portal-API —</option>
+          {{range .Data.Browsers}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
+        </select>
+        <p class="note" id="run-browser-note">Ohne Profil bleiben Stellen ohne Adresse in der API auf <code>needs_contact</code>. <a href="/browser">Profile verwalten</a></p>
+      </div>
       <button class="btn btn-primary" type="submit">Lauf starten</button>
     </form>
   </div>
