@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
 
@@ -55,5 +54,3 @@ func (a *App) MarkUncertain(ctx context.Context, id int64, reason string) error 
 func (a *App) Recover(ctx context.Context) error {
 	return a.Store.Recover(ctx, time.Now())
 }
-
-var errNoAccount = errors.New("account_missing")

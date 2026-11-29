@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/pierelucas/SpamThatJob/internal/mail"
@@ -99,13 +100,16 @@ func validateAccount(a store.Account) error {
 		return fmt.Errorf("SMTP-Host oder Port fehlt")
 	}
 	if a.FromAddress == "" || a.Username == "" {
-		return fmt.Errorf("Absender oder Benutzer fehlt")
+		//lint:ignore ST1005 die Meldung erscheint wörtlich in der UI
+		return errors.New("Absender oder Benutzer fehlt")
 	}
 	if a.DailyCap < 1 {
-		return fmt.Errorf("Tageslimit muss mindestens 1 sein")
+		//lint:ignore ST1005 die Meldung erscheint wörtlich in der UI
+		return errors.New("Tageslimit muss mindestens 1 sein")
 	}
 	if a.MinIntervalSeconds < 20 {
-		return fmt.Errorf("Mindestabstand muss mindestens 20 Sekunden sein")
+		//lint:ignore ST1005 die Meldung erscheint wörtlich in der UI
+		return errors.New("Mindestabstand muss mindestens 20 Sekunden sein")
 	}
 	return nil
 }

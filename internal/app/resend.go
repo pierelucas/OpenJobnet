@@ -27,6 +27,7 @@ func (a *App) Resend(ctx context.Context, applicationID, smtpAccountID int64) (i
 	switch old.Status {
 	case "sent", "bounced", "failed", "uncertain":
 	default:
+		//lint:ignore ST1005 die Meldung erscheint wörtlich in der UI
 		return 0, fmt.Errorf("Status %s erlaubt kein Neuversenden", old.Status)
 	}
 	arts, err := a.Store.Artifacts(ctx, applicationID)

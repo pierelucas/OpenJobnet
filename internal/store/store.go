@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 
 	_ "modernc.org/sqlite"
@@ -199,17 +198,6 @@ func (s *Store) Events(ctx context.Context, entity string, id int64) ([]Event, e
 		out = append(out, e)
 	}
 	return out, rows.Err()
-}
-
-func ensureFileMode(path string, want os.FileMode) error {
-	info, err := os.Stat(path)
-	if err != nil {
-		return err
-	}
-	if info.Mode().Perm() != want {
-		return fmt.Errorf("%s has mode %04o, want %04o", path, info.Mode().Perm(), want)
-	}
-	return nil
 }
 
 func nullString(s string) any {
