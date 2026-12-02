@@ -1,7 +1,7 @@
-/worker/.venv/
-/worker/__pycache__/
-/worker/**/__pycache__/
-/.pytest_cache/
-*.db
-*.db-wal
-*.db-shm
+.gradle/
+build/
+app/build/
+local.properties
+*.iml
+.idea/
+/reference/apk/

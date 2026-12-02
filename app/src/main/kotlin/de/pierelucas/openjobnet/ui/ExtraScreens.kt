@@ -1,0 +1,252 @@
+package de.pierelucas.openjobnet.ui
+
+import android.annotation.SuppressLint
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import de.pierelucas.openjobnet.api.plainText
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+fun WebContentScreen(
+    url: String,
+    headers: Map<String, String>,
+    onLoadingChanged: (Boolean) -> Unit = {},
+) {
+    var failed by remember(url) { mutableStateOf<String?>(null) }
+    AndroidView(
+        modifier = Modifier.fillMaxSize(),
+        factory = { context ->
+            WebView(context).apply {
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                )
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.loadsImagesAutomatically = true
+                settings.useWideViewPort = true
+                // Overview mode collapses height:100% iframe layouts to a blank page.
+                settings.loadWithOverviewMode = false
+                settings.allowFileAccess = false
+                settings.allowContentAccess = false
+                settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                CookieManager.getInstance().setAcceptCookie(true)
+                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                webViewClient = object : WebViewClient() {
+                    override fun onPageFinished(view: WebView?, finishedUrl: String?) {
+                        onLoadingChanged(false)
+                        view?.evaluateJavascript(FILL_AD_FRAME) { raw ->
+                            val next = raw?.trim()?.trim('"').orEmpty()
+                            val state = view.tag as? AdLoad ?: return@evaluateJavascript
+                            if (next.startsWith("http") && state.promoted != next) {
+                                view.tag = state.copy(promoted = next)
+                                view.loadUrl(next)
+                            }
+                        }
+                    }
+
+                    override fun onReceivedError(
+                        view: WebView?,
+                        request: WebResourceRequest?,
+                        error: WebResourceError?,
+                    ) {
+                        if (request?.isForMainFrame == true) {
+                            failed = error?.description?.toString() ?: "Seite nicht erreichbar"
+                        }
+                    }
+                }
+            }
+        },
+        update = { web ->
+            val state = web.tag as? AdLoad
+            if (state?.requested != url) {
+                web.tag = AdLoad(url)
+                failed = null
+                onLoadingChanged(true)
+                if (headers.isEmpty()) web.loadUrl(url) else web.loadUrl(url, headers)
+            }
+        },
+    )
+    failed?.let { message ->
+        Text(
+            message,
+            modifier = Modifier.padding(16.dp),
+            color = MaterialTheme.colorScheme.error,
+        )
+    }
+}
+
+/**
+ * Jobnet wraps the ad in an iframe whose height is 100% of an auto-sized document.
+ * WebView then paints only its white background. Stretch the frame, and if it is
+ * still empty, return its src so the caller can load the ad as the main document.
+ */
+private data class AdLoad(val requested: String, val promoted: String? = null)
+
+private const val FILL_AD_FRAME = """
+(function(){
+  var css = document.getElementById('openjobnet-ad-fix');
+  if (!css) {
+    css = document.createElement('style');
+    css.id = 'openjobnet-ad-fix';
+    css.textContent = 'html,body{height:100%!important;margin:0;background:#fff;}'
+      + '.frame-container{display:flex;flex-direction:column;height:100vh!important;min-height:100vh!important;}'
+      + '.frame_main{flex:1 1 auto!important;height:auto!important;min-height:0!important;}'
+      + '.frame_main iframe{width:100%!important;height:100%!important;min-height:70vh!important;border:0;}'
+      + '.frame_bottom{flex:0 0 72px!important;height:72px!important;}';
+    document.head.appendChild(css);
+  }
+  var frame = document.querySelector('iframe[name="sh_top"]');
+  if (!frame) return '';
+  if (frame.getBoundingClientRect().height >= 120) return '';
+  return frame.src || '';
+})()
+"""
+
+@Composable
+fun PrivacyScreen(
+    text: String?,
+    error: String?,
+    title: String = "Datenschutz",
+    emptyTitle: String = "Datenschutz lädt",
+    emptyBody: String = "Der Text kommt von Jobnet.",
+    onDismiss: () -> Unit,
+) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp),
+    ) {
+        if (error != null) {
+            MessageBanner(error, isError = true, onDismiss = onDismiss)
+            Spacer(Modifier.height(8.dp))
+        }
+        if (text == null) {
+            EmptyState(
+                Icons.Default.Lock,
+                emptyTitle,
+                emptyBody,
+            )
+            return
+        }
+        Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(10.dp))
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        ) {
+            Text(
+                plainText(text),
+                Modifier.padding(14.dp),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+fun ComposeMessageScreen(
+    busy: Boolean,
+    error: String?,
+    onSend: (String, String, Int, String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var subject by remember { mutableStateOf("") }
+    var body by remember { mutableStateOf("") }
+    var emailMode by remember { mutableStateOf(false) }
+    var email by remember { mutableStateOf("") }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp),
+    ) {
+        SectionHeader("Neue Nachricht")
+        if (error != null) {
+            MessageBanner(error, isError = true, onDismiss = onDismiss)
+            Spacer(Modifier.height(8.dp))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = !emailMode,
+                onClick = { emailMode = false },
+                label = { Text("An die Beratung") },
+            )
+            FilterChip(
+                selected = emailMode,
+                onClick = { emailMode = true },
+                label = { Text("An eine E-Mail") },
+            )
+        }
+        if (emailMode) {
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = email,
+                onValueChange = { email = it },
+                label = { Text("Empfänger-Adresse") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = subject,
+            onValueChange = { subject = it },
+            label = { Text("Betreff") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = body,
+            onValueChange = { body = it },
+            label = { Text("Nachricht") },
+            minLines = 6,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(10.dp))
+        Button(
+            onClick = { onSend(subject, body, if (emailMode) 6 else 3, email) },
+            enabled = !busy && body.isNotBlank() && (!emailMode || email.contains('@')),
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Senden") }
+        Spacer(Modifier.height(24.dp))
+    }
+}

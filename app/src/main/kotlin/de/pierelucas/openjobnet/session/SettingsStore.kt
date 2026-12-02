@@ -1,0 +1,187 @@
+package de.pierelucas.openjobnet.session
+
+import android.content.Context
+import androidx.core.content.edit
+
+enum class ThemeMode { System, Light, Dark }
+
+enum class Accent { Green, Blue }
+
+enum class LetterTemplate(val label: String, val hint: String) {
+    DinB("DIN 5008 Form B", "45 mm Kopf, Standard für Bewerbungen"),
+    DinA("DIN 5008 Form A", "27 mm Kopf, mehr Platz für den Text"),
+    ModernCenter("Modern zentriert", "Name und Kontakt zentriert, Linie darunter"),
+    ModernBar("Modern Kontaktleiste", "Name, Telefon und E-Mail in einer Leiste"),
+    Compact("Kompakt", "Schmale Ränder für lange Anschreiben"),
+    ;
+
+    companion object {
+        /** Old values were Standard / FormB / Compact. */
+        fun fromLegacy(value: String?): LetterTemplate = when (value) {
+            "Standard" -> DinB
+            "FormB" -> DinA
+            "Compact" -> Compact
+            else -> DinB
+        }
+    }
+}
+
+enum class SmtpSecurity { Ssl, StartTls, None }
+
+enum class WritingStyle(val label: String, val directive: String) {
+    Standard("Standard", ""),
+    Short("Kürzer", "Fasse den Brief deutlich kürzer, maximal 180 Wörter."),
+    Formal("Förmlicher", "Formuliere besonders höflich, sachlich und förmlich."),
+    Personal("Persönlicher", "Formuliere wärmer und persönlicher, ohne unprofessionell zu wirken."),
+}
+
+class SettingsStore(context: Context) {
+    private val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+
+    var themeMode: ThemeMode
+        get() = runCatching { ThemeMode.valueOf(prefs.getString(KEY_THEME, null) ?: "") }
+            .getOrDefault(ThemeMode.System)
+        set(value) = prefs.edit { putString(KEY_THEME, value.name) }
+
+    var accent: Accent
+        get() = runCatching { Accent.valueOf(prefs.getString(KEY_ACCENT, null) ?: "") }
+            .getOrDefault(Accent.Green)
+        set(value) = prefs.edit { putString(KEY_ACCENT, value.name) }
+
+    var letterTemplate: LetterTemplate
+        get() {
+            val stored = prefs.getString(KEY_TEMPLATE, null)
+            if (stored != null) {
+                return runCatching { LetterTemplate.valueOf(stored) }.getOrDefault(LetterTemplate.DinB)
+            }
+            val migrated = LetterTemplate.fromLegacy(prefs.getString(KEY_DIN_LEGACY, null))
+            prefs.edit { putString(KEY_TEMPLATE, migrated.name) }
+            return migrated
+        }
+        set(value) = prefs.edit { putString(KEY_TEMPLATE, value.name) }
+
+    var fullName: String
+        get() = prefs.getString(KEY_NAME, "") ?: ""
+        set(value) = prefs.edit { putString(KEY_NAME, value.trim()) }
+
+    var street: String
+        get() = prefs.getString(KEY_STREET, "") ?: ""
+        set(value) = prefs.edit { putString(KEY_STREET, value.trim()) }
+
+    var zip: String
+        get() = prefs.getString(KEY_ZIP, "") ?: ""
+        set(value) = prefs.edit { putString(KEY_ZIP, value.trim()) }
+
+    var city: String
+        get() = prefs.getString(KEY_CITY, "") ?: ""
+        set(value) = prefs.edit { putString(KEY_CITY, value.trim()) }
+
+    var phone: String
+        get() = prefs.getString(KEY_PHONE, "") ?: ""
+        set(value) = prefs.edit { putString(KEY_PHONE, value.trim()) }
+
+    var email: String
+        get() = prefs.getString(KEY_EMAIL, "") ?: ""
+        set(value) = prefs.edit { putString(KEY_EMAIL, value.trim()) }
+
+    /** Free-text qualifications used in prompts and fallback letters. */
+    var profileText: String
+        get() = prefs.getString(KEY_PROFILE, "") ?: ""
+        set(value) = prefs.edit { putString(KEY_PROFILE, value.trim()) }
+
+    var llmBaseUrl: String
+        get() = prefs.getString(KEY_LLM_URL, "https://api.openai.com/v1") ?: ""
+        set(value) = prefs.edit { putString(KEY_LLM_URL, value.trim().trimEnd('/')) }
+
+    var llmModel: String
+        get() = prefs.getString(KEY_LLM_MODEL, "") ?: ""
+        set(value) = prefs.edit { putString(KEY_LLM_MODEL, value.trim()) }
+
+    var llmProvider: String
+        get() = prefs.getString(KEY_LLM_PROVIDER, "openai") ?: "openai"
+        set(value) = prefs.edit { putString(KEY_LLM_PROVIDER, value) }
+
+    /** API language sent to Jobnet (de/en). */
+    var language: String
+        get() = prefs.getString(KEY_LANGUAGE, "de") ?: "de"
+        set(value) = prefs.edit { putString(KEY_LANGUAGE, value) }
+
+    var notificationSound: Boolean
+        get() = prefs.getBoolean(KEY_SOUND, true)
+        set(value) = prefs.edit { putBoolean(KEY_SOUND, value) }
+
+    var notificationVibration: Boolean
+        get() = prefs.getBoolean(KEY_VIBRATION, true)
+        set(value) = prefs.edit { putBoolean(KEY_VIBRATION, value) }
+
+    var smtpHost: String
+        get() = prefs.getString(KEY_SMTP_HOST, "") ?: ""
+        set(value) = prefs.edit { putString(KEY_SMTP_HOST, value.trim()) }
+
+    var smtpPort: Int
+        get() = prefs.getInt(KEY_SMTP_PORT, 587)
+        set(value) = prefs.edit { putInt(KEY_SMTP_PORT, value) }
+
+    var smtpSecurity: SmtpSecurity
+        get() = runCatching { SmtpSecurity.valueOf(prefs.getString(KEY_SMTP_SEC, null) ?: "") }
+            .getOrDefault(SmtpSecurity.StartTls)
+        set(value) = prefs.edit { putString(KEY_SMTP_SEC, value.name) }
+
+    var smtpUser: String
+        get() = prefs.getString(KEY_SMTP_USER, "") ?: ""
+        set(value) = prefs.edit { putString(KEY_SMTP_USER, value.trim()) }
+
+    var smtpFromName: String
+        get() = prefs.getString(KEY_FROM_NAME, "") ?: ""
+        set(value) = prefs.edit { putString(KEY_FROM_NAME, value.trim()) }
+
+    var smtpFromEmail: String
+        get() = prefs.getString(KEY_FROM_EMAIL, "") ?: ""
+        set(value) = prefs.edit { putString(KEY_FROM_EMAIL, value.trim()) }
+
+    /** Ordered selection for one-click and apply-to-all. "jobnet-cv" is the synthetic CV. */
+    var defaultAttachmentIds: List<String>
+        get() {
+            val stored = prefs.getString(KEY_ATTACHMENTS, null)
+            if (stored != null) return stored.split('\n').filter { it.isNotBlank() }
+            val legacyCv = if (prefs.getBoolean(KEY_ATTACH_CV, true)) legacyActiveCvId else ""
+            val migrated = listOfNotNull(legacyCv.takeIf { it.isNotBlank() })
+            prefs.edit { putString(KEY_ATTACHMENTS, migrated.joinToString("\n")) }
+            return migrated
+        }
+        set(value) = prefs.edit { putString(KEY_ATTACHMENTS, value.joinToString("\n")) }
+
+    /** Only for migrating the old single-CV setting. */
+    val legacyActiveCvId: String
+        get() = prefs.getString(KEY_ACTIVE_CV, "") ?: ""
+
+    companion object {
+        private const val FILE = "openjobnet_settings"
+        private const val KEY_THEME = "theme_mode"
+        private const val KEY_ACCENT = "accent"
+        private const val KEY_TEMPLATE = "letter_template"
+        private const val KEY_DIN_LEGACY = "din_layout"
+        private const val KEY_NAME = "profile_name"
+        private const val KEY_STREET = "profile_street"
+        private const val KEY_ZIP = "profile_zip"
+        private const val KEY_CITY = "profile_city"
+        private const val KEY_PHONE = "profile_phone"
+        private const val KEY_EMAIL = "profile_email"
+        private const val KEY_PROFILE = "profile_text"
+        private const val KEY_LLM_URL = "llm_url"
+        private const val KEY_LLM_MODEL = "llm_model"
+        private const val KEY_LLM_PROVIDER = "llm_provider"
+        private const val KEY_LANGUAGE = "app_language"
+        private const val KEY_SOUND = "notification_sound"
+        private const val KEY_VIBRATION = "notification_vibration"
+        private const val KEY_SMTP_HOST = "smtp_host"
+        private const val KEY_SMTP_PORT = "smtp_port"
+        private const val KEY_SMTP_SEC = "smtp_security"
+        private const val KEY_SMTP_USER = "smtp_user"
+        private const val KEY_FROM_NAME = "from_name"
+        private const val KEY_FROM_EMAIL = "from_email"
+        private const val KEY_ATTACHMENTS = "default_attachments"
+        private const val KEY_ACTIVE_CV = "active_cv"
+        private const val KEY_ATTACH_CV = "attach_cv"
+    }
+}

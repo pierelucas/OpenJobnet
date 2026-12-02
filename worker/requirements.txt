@@ -1,6 +1,0 @@
-weasyprint==70.0
-pytest==9.2.0
-# Camoufox bringt die passende Playwright-Fassung mit. Kein camoufox-js.
-# 0.5.9 ist die Fassung, gegen deren API (VirtualDisplay, virtual_display,
-# persistent_context) portal.py geschrieben ist.
-camoufox==0.5.9

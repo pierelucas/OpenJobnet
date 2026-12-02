@@ -1,0 +1,496 @@
+package de.pierelucas.openjobnet.ui
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import de.pierelucas.openjobnet.api.FilterOption
+import de.pierelucas.openjobnet.api.JobFilters
+import de.pierelucas.openjobnet.api.JobModel
+import de.pierelucas.openjobnet.letter.EmailFinder
+import de.pierelucas.openjobnet.letter.JobText
+
+@Composable
+fun JobsScreen(
+    jobs: List<JobModel>,
+    query: String,
+    filters: JobFilters?,
+    busy: Boolean,
+    error: String?,
+    onQuery: (String) -> Unit,
+    onRefresh: () -> Unit,
+    onOpen: (JobModel) -> Unit,
+    onApplyFilters: (Map<String, String>) -> Unit,
+    onClearFilters: () -> Unit,
+    total: Int = jobs.size,
+    hasMore: Boolean = false,
+    onLoadMore: () -> Unit = {},
+    appliedIds: Set<Int> = emptySet(),
+    onDismiss: () -> Unit,
+) {
+    var showFilters by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        SectionHeader("Stellen", actionLabel = "Aktualisieren", onAction = onRefresh, busy = busy)
+        OutlinedTextField(
+            value = query,
+            onValueChange = onQuery,
+            placeholder = { Text("Titel, Firma, Ort") },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { showFilters = true }, enabled = !busy) {
+                Icon(Icons.Default.FilterList, contentDescription = null)
+                Text(" Filter")
+            }
+            val active = filters?.selected.orEmpty()
+            if (active.isNotEmpty()) {
+                TextButton(onClick = onClearFilters, enabled = !busy) { Text("Zurücksetzen") }
+            }
+            Text(
+                if (total > jobs.size) "${jobs.size} von $total" else "${jobs.size} Stellen",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 14.dp),
+            )
+        }
+        if (error != null) {
+            MessageBanner(error, isError = true, onDismiss = onDismiss)
+            Spacer(Modifier.height(8.dp))
+        }
+        if (jobs.isEmpty()) {
+            EmptyState(
+                Icons.Default.List,
+                if (query.isBlank()) "Keine Stellen" else "Kein Treffer",
+                if (query.isBlank()) "Nach der Anmeldung erscheinen hier die Jobnet-Stellen."
+                else "Suchbegriff ändern oder Liste aktualisieren.",
+            )
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                itemsIndexed(jobs, key = { index, job -> "${job.id}-$index" }) { _, job ->
+                    JobCard(
+                        job,
+                        hasEmail = EmailFinder.best(job.raw) != null,
+                        applied = job.id in appliedIds,
+                    ) { onOpen(job) }
+                }
+                if (hasMore) {
+                    item {
+                        OutlinedButton(
+                            onClick = onLoadMore,
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text(if (busy) "Lädt…" else "Weitere Stellen") }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showFilters) {
+        JobsFilterDialog(
+            filters = filters,
+            selected = filters?.selected.orEmpty(),
+            onApply = { selection ->
+                showFilters = false
+                onApplyFilters(selection)
+            },
+            onClear = {
+                showFilters = false
+                onClearFilters()
+            },
+            onDismiss = { showFilters = false },
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun JobsFilterDialog(
+    filters: JobFilters?,
+    selected: Map<String, String>,
+    onApply: (Map<String, String>) -> Unit,
+    onClear: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var local by remember(filters, selected) { mutableStateOf(selected) }
+
+    fun toggleOption(key: String, option: FilterOption) {
+        local = local.toMutableMap().apply {
+            if (this[key] == option.id) remove(key) else this[key] = option.id
+        }
+    }
+
+    fun toggleFlag(key: String) {
+        local = local.toMutableMap().apply {
+            if (containsKey(key)) remove(key) else this[key] = "1"
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Job-Filter") },
+        text = {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .height(420.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (filters == null || filters.professions.isEmpty() && filters.locations.isEmpty() && filters.employers.isEmpty()) {
+                    Text(
+                        "Der Filter wird von Jobnet geliefert, sobald Stellen geladen sind.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                filterGroup("Beruf", "prof", filters?.professions.orEmpty(), local) { toggleOption("prof", it) }
+                filterGroup("Ort", "location", filters?.locations.orEmpty(), local) { toggleOption("location", it) }
+                filterGroup("Arbeitgeber", "employer", filters?.employers.orEmpty(), local) { toggleOption("employer", it) }
+                Text("Weitere", style = MaterialTheme.typography.labelMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    flagChip("Keine Zeitarbeit", "no_contractors", local) { toggleFlag("no_contractors") }
+                    flagChip("Keine Vermittler", "no_recruiters", local) { toggleFlag("no_recruiters") }
+                    flagChip("Nur geprüfte", "validated", local) { toggleFlag("validated") }
+                    flagChip("Mit E-Mail", "email_contact", local) { toggleFlag("email_contact") }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onApply(local) }) { Text("Anwenden") }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = onClear) { Text("Zurücksetzen") }
+                TextButton(onClick = onDismiss) { Text("Abbrechen") }
+            }
+        },
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun filterGroup(
+    title: String,
+    key: String,
+    options: List<FilterOption>,
+    selected: Map<String, String>,
+    onClick: (FilterOption) -> Unit,
+) {
+    if (options.isEmpty()) return
+    Text(title, style = MaterialTheme.typography.labelMedium)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        options.take(30).forEach { option ->
+            FilterChip(
+                selected = selected[key] == option.id,
+                onClick = { onClick(option) },
+                label = {
+                    Text(
+                        if (option.count.isBlank()) option.name else "${option.name} (${option.count})",
+                    )
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun flagChip(
+    label: String,
+    key: String,
+    selected: Map<String, String>,
+    onClick: () -> Unit,
+) {
+    FilterChip(selected = selected.containsKey(key), onClick = onClick, label = { Text(label) })
+}
+
+@Composable
+fun JobDetailScreen(
+    job: JobModel,
+    busy: Boolean,
+    error: String?,
+    applied: Boolean = false,
+    onSeen: () -> Unit,
+    onApply: () -> Unit,
+    onDraft: () -> Unit,
+    onLetter: () -> Unit,
+    onOpenAd: () -> Unit,
+    onAddToNotepad: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val link = job.originalUrl ?: job.jobLink
+    val emails = remember(job.id, job.raw) { EmailFinder.candidates(job.raw) }
+    val primaryEmail = job.applyEmail ?: emails.firstOrNull()
+    val phone = job.contact?.phone
+    val description = remember(job.id, job.raw) { JobText.description(job.raw) }
+    var confirm by remember { mutableStateOf(false) }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp),
+    ) {
+        if (error != null) {
+            MessageBanner(error, isError = true, onDismiss = onDismiss)
+            Spacer(Modifier.height(8.dp))
+        }
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        ) {
+            Column(Modifier.padding(18.dp)) {
+                Text(
+                    job.position ?: "Stelle ${job.id}",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.height(8.dp))
+                LabeledValue("Unternehmen", job.companyName.orEmpty())
+                LabeledValue("Ort", job.location.orEmpty())
+                LabeledValue("Arbeitszeit", workTypeLabel(job.workType))
+                LabeledValue("Entfernung", distanceLabel(job.distance))
+                LabeledValue("Veröffentlicht", dateLabel(job.lastdate))
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (applied) StatusChip("Beworben", MaterialTheme.colorScheme.primary)
+                    if (job.seen) StatusChip("gesehen", MaterialTheme.colorScheme.primary)
+                    if (job.inNotepad) StatusChip("im Notizblock", MaterialTheme.colorScheme.primary)
+                    if (!job.active) StatusChip("nicht aktiv", MaterialTheme.colorScheme.error)
+                    StatusChip("ID ${job.id}", MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = if (primaryEmail == null && phone == null) {
+                    MaterialTheme.colorScheme.error.copy(alpha = 0.08f)
+                } else {
+                    MaterialTheme.colorScheme.primaryContainer
+                },
+            ),
+        ) {
+            Column(Modifier.padding(14.dp)) {
+                Text("Kontakt", fontWeight = FontWeight.SemiBold)
+                if (primaryEmail != null) {
+                    Text(primaryEmail, style = MaterialTheme.typography.bodyMedium)
+                    TextButton(
+                        onClick = {
+                            val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$primaryEmail"))
+                            runCatching { context.startActivity(intent) }
+                        },
+                    ) { Text("E-Mail schreiben") }
+                }
+                if (!phone.isNullOrBlank()) {
+                    Text(phone, style = MaterialTheme.typography.bodyMedium)
+                    TextButton(
+                        onClick = {
+                            val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${phone.trim()}"))
+                            runCatching { context.startActivity(intent) }
+                        },
+                    ) { Text("Anrufen") }
+                }
+                if (primaryEmail == null && phone.isNullOrBlank()) {
+                    Text(
+                        "In den Jobnet-Daten ist kein Kontakt hinterlegt. Du kannst die Adresse im Entwurf eintragen.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (emails.size > 1) {
+                    Text(
+                        "Weitere: ${emails.drop(1).take(2).joinToString(", ")}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        OutlinedButton(
+            onClick = onOpenAd,
+            enabled = !busy && job.adUrl != null,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Stellenanzeige in der App") }
+        if (!job.inNotepad) {
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = onAddToNotepad,
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(Icons.Default.BookmarkAdd, contentDescription = null)
+                Text(" Im Notizblock merken")
+            }
+        }
+        if (!job.seen) {
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = onSeen, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Default.Check, contentDescription = null)
+                Text(" Als gesehen markieren")
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Button(
+            onClick = { confirm = true },
+            enabled = !busy && primaryEmail != null,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("1-Klick bewerben") }
+        if (primaryEmail == null) {
+            Text(
+                "1-Klick braucht eine E-Mail-Adresse. Nutze „Entwurf erstellen“ und trage sie ein.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = onDraft, enabled = !busy, modifier = Modifier.weight(1f)) {
+                Text("Entwurf")
+            }
+            OutlinedButton(onClick = onLetter, enabled = !busy, modifier = Modifier.weight(1f)) {
+                Text("Nur Anschreiben")
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = {
+                    if (link != null) {
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link))) }
+                    }
+                },
+                enabled = link != null,
+                modifier = Modifier.weight(1f),
+            ) { Text("Im Browser") }
+            OutlinedButton(
+                onClick = { if (link != null) clipboard.setText(AnnotatedString(link)) },
+                enabled = link != null,
+                modifier = Modifier.weight(1f),
+            ) { Text("Link kopieren") }
+        }
+
+        if (description.isNotBlank()) {
+            Spacer(Modifier.height(16.dp))
+            Text("Beschreibung", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(6.dp))
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            ) {
+                Text(
+                    description,
+                    Modifier.padding(14.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        } else {
+            Spacer(Modifier.height(16.dp))
+            Text(
+                "Die vollständige Beschreibung steht in der Stellenanzeige.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Bewerbung senden?") },
+            text = {
+                Text(
+                    "An: ${primaryEmail ?: "—"}\n\n" +
+                        "Anschreiben und Mailtext werden erzeugt und sofort per SMTP gesendet.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirm = false
+                    onApply()
+                }) { Text("Jetzt senden") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirm = false }) { Text("Abbrechen") }
+            },
+        )
+    }
+}
+
+/** Numeric work-type ids have no label in the list payload. Hide them instead of showing "1". */
+internal fun workTypeLabel(code: String?): String {
+    val value = code?.trim().orEmpty()
+    if (value.isEmpty() || value.all { it.isDigit() }) return ""
+    return value
+}
+
+internal fun distanceLabel(distance: Double?): String {
+    if (distance == null) return ""
+    return if (distance < 1.0) "unter 1 km" else "ca. ${distance.toInt()} km"
+}
+
+internal fun dateLabel(raw: String?): String {
+    val value = raw?.trim().orEmpty()
+    val parts = value.take(10).split("-")
+    return if (parts.size == 3 && parts[0].length == 4) {
+        "${parts[2]}.${parts[1]}.${parts[0]}"
+    } else {
+        value
+    }
+}
