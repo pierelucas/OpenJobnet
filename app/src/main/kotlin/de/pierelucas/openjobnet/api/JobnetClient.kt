@@ -243,11 +243,11 @@ class JobnetClient(
         }
 
     suspend fun notepadDetail(token: String, id: Int): JsonObject? = withContext(Dispatchers.IO) {
-        runCatching { get("notepad/$id", token) as? JsonObject }.getOrNull()
+        optional { get("notepad/$id", token) as? JsonObject }
     }
 
     suspend fun notepadDocumentation(token: String, id: Int): JsonElement? = withContext(Dispatchers.IO) {
-        runCatching { get("notepad/$id/documentation", token) }.getOrNull()
+        optional { get("notepad/$id/documentation", token) }
     }
 
     suspend fun archiveNotepad(token: String, id: Int) {
@@ -307,9 +307,7 @@ class JobnetClient(
     }
 
     suspend fun messageDetail(token: String, id: Int, type: Int = 0): JsonObject? = withContext(Dispatchers.IO) {
-        runCatching {
-            get("message/$id", token, listOf("type" to type.toString())) as? JsonObject
-        }.getOrNull()
+        optional { get("message/$id", token, listOf("type" to type.toString())) as? JsonObject }
     }
 
     suspend fun messageAttachment(
@@ -318,10 +316,11 @@ class JobnetClient(
         fileName: String,
         type: Int = 0,
     ): ByteArray = withContext(Dispatchers.IO) {
-        val url = buildUrl(
-            "message/$messageId/attachment/${fileName.replace(" ", "%20")}",
-            listOf("type" to type.toString()),
-        )
+        // addPathSegment encodes every reserved character, not only spaces (#, ?, /, Umlaute).
+        val url = buildUrl("message/$messageId/attachment", listOf("type" to type.toString()))
+            .newBuilder()
+            .addPathSegment(fileName)
+            .build()
         val result = execute(
             Request.Builder()
                 .url(url)
@@ -406,12 +405,13 @@ class JobnetClient(
     }
 
     suspend fun editor(token: String, lang: String = "de"): JsonObject? = withContext(Dispatchers.IO) {
-        runCatching { get("user", token, listOf("lang" to lang)) as? JsonObject }.getOrNull()
+        optional { get("user", token, listOf("lang" to lang)) as? JsonObject }
     }
 
     suspend fun saveEditor(token: String, patch: JsonObject, lang: String = "de"): Boolean =
         withContext(Dispatchers.IO) {
             val result = put("user", token, patch, listOf("lang" to lang))
+            if (result.code == 401) throw JobnetException("Sitzung abgelaufen", 401)
             result.code in 200..299
         }
 
@@ -451,6 +451,7 @@ class JobnetClient(
                     .header("Authorization", "Bearer $token")
                     .build(),
             )
+            if (result.code == 401) throw JobnetException("Sitzung abgelaufen", 401)
             result.code in 200..299
         }
 
@@ -490,7 +491,7 @@ class JobnetClient(
     // ---- Questionnaire ----
 
     suspend fun questionnaire(token: String, lang: String = "de"): JsonObject? = withContext(Dispatchers.IO) {
-        runCatching { get("questionnaire", token, listOf("lang" to lang)) as? JsonObject }.getOrNull()
+        optional { get("questionnaire", token, listOf("lang" to lang)) as? JsonObject }
     }
 
     suspend fun answerQuestionnaire(token: String, answers: JsonArray) {
@@ -504,6 +505,21 @@ class JobnetClient(
     }
 
     // ---- Low level ----
+
+    /**
+     * Reads that may fail without an error banner. A 401 still escapes, otherwise an
+     * expired token silently produced empty screens and never triggered the refresh.
+     */
+    private inline fun <T> optional(block: () -> T?): T? = try {
+        block()
+    } catch (error: JobnetException) {
+        if (error.status == 401) throw error
+        null
+    } catch (error: kotlinx.coroutines.CancellationException) {
+        throw error
+    } catch (error: Exception) {
+        null
+    }
 
     private fun buildUrl(path: String, params: List<Pair<String, String>> = emptyList()): HttpUrl {
         val builder = (baseUrl.trimEnd('/') + "/" + path.trimStart('/')).toHttpUrl().newBuilder()
@@ -597,7 +613,7 @@ class JobnetClient(
                 ?.let(::plainText)
                 .orEmpty()
             RawRow(
-                id = obj.int("id") ?: obj.int("note_id") ?: index,
+                id = obj.int("id") ?: obj.int("note_id") ?: syntheticId(index),
                 title = title,
                 subtitle = listOfNotNull(company, location, date).joinToString(" · "),
                 body = note,
@@ -633,7 +649,7 @@ class JobnetClient(
         return array.mapIndexedNotNull { index, item ->
             val obj = item as? JsonObject ?: return@mapIndexedNotNull null
             RawRow(
-                id = obj.int("id") ?: index,
+                id = obj.int("id") ?: syntheticId(index),
                 title = htmlText(
                     obj.string("title")
                         ?: obj.string("subject")
@@ -658,9 +674,17 @@ class JobnetClient(
         }
     }
 
-    private fun JsonObject.string(key: String): String? =
-        (this[key] as? JsonElement)?.let { runCatching { it.jsonPrimitive.content }.getOrNull() }
-            ?.takeIf { it.isNotBlank() }
+    private fun JsonObject.string(key: String): String? {
+        val value = this[key] as? JsonPrimitive ?: return null
+        if (value is JsonNull) return null
+        return value.content.takeIf { it.isNotBlank() }
+    }
+
+    /**
+     * Rows without a server id get a negative id. The list index used before could
+     * equal a real id, and delete or archive would then hit another server entry.
+     */
+    private fun syntheticId(index: Int): Int = -(index + 1)
 
     private fun JsonObject.int(key: String): Int? =
         ((this[key] as? JsonPrimitive)?.intOrNull)

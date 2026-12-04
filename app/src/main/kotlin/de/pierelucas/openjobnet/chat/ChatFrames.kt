@@ -42,7 +42,8 @@ sealed interface ChatEvent {
     data object InvalidToken : ChatEvent
     data class Contacts(val contacts: List<ChatContact>) : ChatEvent
     data class Messages(val lines: List<ChatLine>) : ChatEvent
-    data class CallLink(val url: String) : ChatEvent
+    /** Incoming BBB HTML from the socket. [fromId]/[toId] only when the frame actually has them. */
+    data class CallLink(val url: String, val fromId: Int? = null, val toId: Int? = null) : ChatEvent
     data object Ignored : ChatEvent
 }
 
@@ -113,7 +114,9 @@ fun chatOpenCallFrame(rosterId: Int, stampSeconds: Long): String = buildJsonObje
  */
 fun chatImageUrl(src: String): String {
     val trimmed = src.trim()
-    if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) return trimmed
+    if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+        return de.pierelucas.openjobnet.api.upgradeToHttps(trimmed)
+    }
     val prefixed = CHAT_SOCKET_BASE + trimmed.removePrefix("/")
     return prefixed.replace("wss://", "https://").replace("ws/jwt/jobnet/chat/", "")
 }
@@ -131,6 +134,43 @@ fun chatCallLink(html: String): String? =
         ?.groupValues
         ?.get(1)
         ?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+
+const val CHAT_LINE_CALL_LINK = "bbb_link"
+
+/**
+ * Quiet stand-in for the incoming ring dialog while [de.pierelucas.openjobnet.session.Features.VIDEO_CALL]
+ * is off. The body holds the (https) link so the thread can open it with ACTION_VIEW.
+ */
+fun callLinkChatLine(
+    url: String,
+    contactId: Int,
+    selfId: Int,
+    nowMillis: Long,
+    id: Int,
+): ChatLine = ChatLine(
+    id = id,
+    body = "Gesprächslink: " + de.pierelucas.openjobnet.api.upgradeToHttps(url.trim()),
+    fromId = contactId,
+    toId = selfId,
+    isoTime = java.time.Instant.ofEpochMilli(nowMillis).toString(),
+    type = CHAT_LINE_CALL_LINK,
+)
+
+/** Prefer the open thread, then a known from/to on the frame. Null: nowhere to attach. */
+fun resolveCallLinkContact(
+    fromId: Int?,
+    toId: Int?,
+    selfId: Int,
+    currentThreadId: Int?,
+    contactIds: Set<Int>,
+): Int? {
+    currentThreadId?.let { return it }
+    fromId?.takeIf { it != selfId && (contactIds.isEmpty() || it in contactIds) }?.let { return it }
+    toId?.takeIf { it != selfId && (contactIds.isEmpty() || it in contactIds) }?.let { return it }
+    fromId?.takeIf { it in contactIds }?.let { return it }
+    toId?.takeIf { it in contactIds }?.let { return it }
+    return null
+}
 
 fun parseChatEvent(raw: String): ChatEvent {
     val root = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(raw) as? JsonObject }.getOrNull()
@@ -153,8 +193,13 @@ fun parseChatEvent(raw: String): ChatEvent {
     if (lines.isNotEmpty()) return ChatEvent.Messages(lines)
     val bbb = chat.string("bbb")
     if (!bbb.isNullOrBlank()) {
+        // A frame without a usable link is ignored: nothing to show, and no ring dialog.
         val link = chatCallLink(bbb) ?: return ChatEvent.Ignored
-        return ChatEvent.CallLink(link)
+        return ChatEvent.CallLink(
+            url = link,
+            fromId = chat.int("from_id") ?: chat.int("from"),
+            toId = chat.int("to_id") ?: chat.int("to"),
+        )
     }
     return ChatEvent.Ignored
 }

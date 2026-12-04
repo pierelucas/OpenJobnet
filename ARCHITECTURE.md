@@ -2,7 +2,7 @@
 
 Stand: 2026-11-30. Gilt für dieses Repo. Es enthält nur die Android-App.
 
-Jobnet-Daten nur über `https://api.job-server.net/v1/`. Kein Host `arbeit-im-muehlenkreis.de`, kein WebView, kein Daemon, keine Portale, kein Hintergrund-Lauf. Bewerbungstext, PDF und Versand entstehen lokal (LLM, SMTP, App-Speicher).
+Jobnet-Daten nur über `https://api.job-server.net/v1/`. Kein Host `arbeit-im-muehlenkreis.de`, WebView nur für die Stellenanzeige, kein Daemon, keine Portale, kein Hintergrund-Lauf. Bewerbungstext, PDF und Versand entstehen lokal (LLM, SMTP, App-Speicher).
 
 Bindender Funktionsplan: [PLAN.md](PLAN.md).
 
@@ -16,11 +16,11 @@ Fremde APK: `reference/apk/de.jobnetzwerk.jobnet-4.666.apk`. Nur Vertrag, nicht 
 | SDK | `minSdk` 29, `compileSdk` 36, `targetSdk` 35. |
 | ID | `de.pierelucas.openjobnet`. Nicht `de.jobnetzwerk.jobnet`. |
 | HTTP | OkHttp + kotlinx.serialization. Timeout 30 s. |
-| UI | Eine Activity, Jetpack Compose, Material 3. Kein WebView. |
+| UI | Eine Activity, Jetpack Compose, Material 3. WebView nur für die Stellenanzeige; Bearer nur an https-Jobnet-Hosts (`isJobnetUrl`). |
 | Theme | System/Hell/Dunkel, Akzent Grün oder Blau, persistiert. |
 | Sitzung | Access-Token, Refresh-Token, `expires_at` in EncryptedSharedPreferences. Nie Log, nie Backup. |
 | Login | `POST login`, JSON `username`, `password`, `type`=`mobile_android`. |
-| Refresh | `POST refresh_token`, Körper `token`, `type` leer. 401: ein Refresh, ein Retry, danach Logout. |
+| Refresh | `PUT refresh_token` (POST beantwortet der Server mit 405), Körper `token`, `type` leer. 401: ein Refresh, ein Retry, danach Logout. Refresh-Antwort 4xx (außer 408/429) beendet die Sitzung. |
 | Bewerben | Kein Apply-POST. Versand nur per lokalem SMTP an eine Adresse aus den Jobdaten. |
 | Texte | OpenAI-kompatibles `POST {base}/chat/completions`. Ohne Key oder bei Fehler: lokale Vorlage. |
 | PDF | `android.graphics.pdf.PdfDocument`, A4, Layouts Standard / Form B / Kompakt. |
@@ -34,7 +34,7 @@ Basis `https://api.job-server.net/v1/`. Bearer ab dem ersten authentifizierten A
 | Bereich | Pfad |
 |---|---|
 | Login | `POST login` |
-| Refresh | `POST refresh_token` |
+| Refresh | `PUT refresh_token` |
 | Jobs | `GET jobagent/list`, `POST jobagent/seen/{id}` |
 | Notizen | `notepad/list`, `notepad/{id}`, `notepad/{id}/documentation`, `notepad/archive/{id}` |
 | Nachrichten | `message/list`, `message/{id}`, `message/send`, `message/{id}/attachment/{datei}` |
@@ -69,7 +69,7 @@ Offene Entwürfe sind editierbar und werden nach kurzer Pause gespeichert. Gesen
 
 - Installierbar neben der Jobnet-APK.
 - Kein String `arbeit-im-muehlenkreis` im Modul.
-- Ohne Login kein API-Call außer `POST login` und `POST refresh_token`.
+- Ohne Login kein API-Call außer `POST login` und `PUT refresh_token`.
 - 401 führt zu einem Refresh und einem Retry, nicht zu einer Web-Anmeldung.
 - Tokens nicht in Logcat, Export oder `drafts.json`.
 - `./gradlew :app:testDebugUnitTest :app:assembleDebug` grün.

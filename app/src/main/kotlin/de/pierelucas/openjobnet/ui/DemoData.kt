@@ -1,6 +1,7 @@
 package de.pierelucas.openjobnet.ui
 
 import de.pierelucas.openjobnet.api.JobModel
+import de.pierelucas.openjobnet.api.JobsPage
 import de.pierelucas.openjobnet.api.RawRow
 import de.pierelucas.openjobnet.api.UserCounts
 import de.pierelucas.openjobnet.api.UserSummary
@@ -12,7 +13,12 @@ import kotlinx.serialization.json.put
 
 /** Temporary UI preview data, active only while files/demo.flag exists. */
 object DemoData {
-    fun jobs(): List<JobModel> = listOf(
+    /** Small pages so "load the rest before generate" is testable in demo mode. */
+    const val PAGE_SIZE = 2
+
+    fun jobs(): List<JobModel> = page(0).jobs
+
+    fun allJobs(): List<JobModel> = listOf(
         JobModel(
             id = 101,
             position = "Erzieher (m/w/d)",
@@ -49,7 +55,75 @@ object DemoData {
                 put("description", "Führung eines Teams in der stationären Jugendhilfe. Berufserfahrung erwünscht.")
             },
         ),
+        // Extra pages for the generate-all backfill (demo only).
+        JobModel(
+            id = 104,
+            position = "Heilerziehungspflege (m/w/d)",
+            companyName = "AWO Kreis Minden-Lübbecke",
+            location = "Minden",
+            workType = "Vollzeit",
+            raw = buildJsonObject {
+                put("description", "Begleitung von Menschen mit Behinderung in einer Wohnstätte.")
+                put("email", "jobs@awo-minden.de")
+            },
+        ),
+        JobModel(
+            id = 105,
+            position = "Kinderpfleger (m/w/d)",
+            companyName = "Kita Regenbogen",
+            location = "Porta Westfalica",
+            workType = "Teilzeit",
+            raw = buildJsonObject {
+                put("description", "Unterstützung der Gruppenleitung in einer Einrichtung mit zwei Gruppen.")
+                put("email", "bewerbung@kita-regenbogen.de")
+            },
+        ),
+        JobModel(
+            id = 106,
+            position = "Sozialarbeiter (m/w/d)",
+            companyName = "Caritasverband Minden",
+            location = "Minden",
+            workType = "Vollzeit",
+            raw = buildJsonObject {
+                put("description", "Beratung und Begleitung in der allgemeinen Sozialberatung.")
+                put("email", "karriere@caritas-minden.de")
+            },
+        ),
+        JobModel(
+            id = 107,
+            position = "Integrationskraft (m/w/d)",
+            companyName = "Lebenshilfe Kreis Minden-Lübbecke",
+            location = "Bad Oeynhausen",
+            workType = "Teilzeit",
+            raw = buildJsonObject {
+                put("description", "Unterstützung inklusiver Gruppen in der Kita.")
+                put("email", "inklusion@lebenshilfe-minden.de")
+            },
+        ),
+        JobModel(
+            id = 108,
+            position = "Erziehungshelfer (m/w/d)",
+            companyName = "Diakonie Stiftung Salem",
+            location = "Petershagen",
+            workType = "Vollzeit",
+            raw = buildJsonObject {
+                put("description", "Ambulante Erziehungshilfe im Familienumfeld.")
+                put("email", "personal@diakonie-salem.de")
+            },
+        ),
     )
+
+    fun page(offset: Int): JobsPage {
+        val all = allJobs()
+        val start = offset.coerceAtLeast(0)
+        val slice = all.drop(start).take(PAGE_SIZE)
+        val next = start + slice.size
+        return JobsPage(
+            jobs = slice,
+            count = all.size,
+            nextOffset = next.takeIf { slice.isNotEmpty() && next < all.size },
+        )
+    }
 
     fun account(): UserSummary = UserSummary(
         name = "Max Mustermann",

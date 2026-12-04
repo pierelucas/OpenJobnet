@@ -85,7 +85,7 @@ class LetterToolsTest {
                 )
                 .build(),
         )
-        val generator = LetterGenerator(OkHttpClient())
+        val generator = LetterGenerator(OkHttpClient(), httpsOnly = false)
         val result = generator.generate(
             LlmConfig(server.url("/v1").toString(), "test-model", "key"),
             profile(),

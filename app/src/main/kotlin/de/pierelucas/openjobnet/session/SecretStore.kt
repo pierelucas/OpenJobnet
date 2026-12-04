@@ -2,20 +2,10 @@ package de.pierelucas.openjobnet.session
 
 import android.content.Context
 import androidx.core.content.edit
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 
 /** Encrypted storage for credentials the app uses to send mail or call an LLM. */
 class SecretStore(context: Context) {
-    private val prefs = EncryptedSharedPreferences.create(
-        context,
-        FILE_NAME,
-        MasterKey.Builder(context)
-            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-            .build(),
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-    )
+    private val prefs = openEncryptedPrefs(context, FILE_NAME)
 
     var smtpPassword: String
         get() = prefs.getString(KEY_SMTP, "") ?: ""

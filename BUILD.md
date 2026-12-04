@@ -7,8 +7,8 @@ Bindend: [PLAN.md](PLAN.md) und [ARCHITECTURE.md](ARCHITECTURE.md) in diesem Ord
 - Host nur `api.job-server.net`.
 - `applicationId` `de.pierelucas.openjobnet`. `minSdk` 29, `compileSdk` 36, `targetSdk` 35.
 - Login-JSON exakt `username`, `password`, `type`=`mobile_android`. `encodeDefaults = true`.
-- Refresh ist `POST refresh_token`. Nicht `/authTokens:generate`.
-- Kein WebView. Kein erfundener Apply-Pfad.
+- Refresh ist `PUT refresh_token`. Nicht `/authTokens:generate`.
+- WebView nur für die Stellenanzeige. Kein erfundener Apply-Pfad.
 - Tokens und SMTP-/LLM-Geheimnisse nur in EncryptedSharedPreferences. `backupRules` schließen den Store aus.
 - `files/demo.flag` wirkt nur in Debug-Builds.
 
@@ -41,7 +41,7 @@ Die App startet dann mit drei lokalen Stellen. Jobnet-Aktionen ohne Sitzung blei
 - `rg arbeit-im-muehlenkreis app` leer.
 - `rg jobnetzwerk.jobnet app` leer.
 - Debug-APK installierbar neben `de.jobnetzwerk.jobnet`.
-- Kein WebView (`android.webkit` nicht verwendet).
+- WebView nur in `WebContentScreen` (Stellenanzeige), Bearer nur an https-Jobnet-Hosts.
 
 ## Plan — Dokumente, Menü, UI-Sätze
 

@@ -52,6 +52,16 @@ data class CoverDraft(
     val attachmentIds: List<String> = emptyList(),
     /** Old single-CV field. Read once, then folded into [attachmentIds]. */
     val cvDocumentId: String? = null,
+    /**
+     * The LLM was configured but failed, so the text is the local template. The draft
+     * stays unsent and is left out of the batch send until it is regenerated or edited.
+     */
+    val templateFallback: Boolean = false,
+    /**
+     * true: the letter came from the LLM. false: local template (no LLM, or after a failure).
+     * null: older files from before this field existed; treated as unknown.
+     */
+    val usedLlm: Boolean? = null,
 ) {
     val isSent: Boolean get() = status == DraftStatus.Sent
 }

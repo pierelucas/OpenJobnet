@@ -80,4 +80,27 @@ class ChatFrameTest {
         assertEquals(ChatEvent.CallLink("https://bbb.example/j"), call)
         assertEquals(ChatEvent.Ignored, parseChatEvent("""{"chat":{"a":"unknown"}}"""))
     }
+
+    @Test
+    fun callLinkParsesOptionalIdsAndSurvivesWithoutThem() {
+        val withIds = parseChatEvent("""{"chat":{"bbb":"<a href=\"https://bbb.example/j\">x</a>","from_id":7,"to_id":9}}""")
+        assertEquals(ChatEvent.CallLink("https://bbb.example/j", fromId = 7, toId = 9), withIds)
+        val broken = parseChatEvent("""{"chat":{"bbb":"<p>kein link</p>","from_id":1}}""")
+        assertEquals(ChatEvent.Ignored, broken)
+    }
+
+    @Test
+    fun callLinkLineAndContactResolution() {
+        val line = callLinkChatLine("http://meet.example/r", contactId = 4, selfId = 1, nowMillis = 1_700_000_000_000, id = -3)
+        assertEquals(CHAT_LINE_CALL_LINK, line.type)
+        assertEquals(4, line.fromId)
+        assertEquals(1, line.toId)
+        assertTrue(line.body.contains("https://meet.example/r"))
+        assertTrue(line.belongsTo(4))
+
+        assertEquals(4, resolveCallLinkContact(7, 9, selfId = 1, currentThreadId = 4, contactIds = setOf(4, 7)))
+        assertEquals(7, resolveCallLinkContact(7, 9, selfId = 1, currentThreadId = null, contactIds = setOf(4, 7)))
+        assertEquals(9, resolveCallLinkContact(1, 9, selfId = 1, currentThreadId = null, contactIds = setOf(9)))
+        assertNull(resolveCallLinkContact(null, null, selfId = 1, currentThreadId = null, contactIds = setOf(4)))
+    }
 }

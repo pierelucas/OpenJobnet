@@ -127,30 +127,30 @@ object LlmProviders {
             baseUrl = "https://api.cerebras.ai/v1",
             suggestedModels = listOf("llama-3.3-70b", "qwen-3-32b"),
         ),
-        LlmProvider(
-            id = "ollama",
-            label = "Ollama (lokal)",
-            baseUrl = "http://10.0.2.2:11434/v1",
-            requiresKey = false,
-            hint = "10.0.2.2 ist der Host aus dem Emulator. Auf dem Gerät die LAN-IP des Rechners eintragen.",
-            suggestedModels = listOf("llama3.2", "qwen3", "mistral", "gemma3"),
-        ),
-        LlmProvider(
-            id = "lmstudio",
-            label = "LM Studio (lokal)",
-            baseUrl = "http://10.0.2.2:1234/v1",
-            requiresKey = false,
-            hint = "LM Studio muss den OpenAI-kompatiblen Server anbieten.",
-            suggestedModels = listOf("local-model"),
-        ),
+        // Ollama and LM Studio are gone: they only speak http in the LAN, and the app is https-only.
         LlmProvider(
             id = "custom",
             label = "Eigener Endpunkt",
             baseUrl = "",
             requiresKey = false,
-            hint = "Beliebiger OpenAI-kompatibler Server, z. B. vLLM oder ein Proxy.",
+            hint = "OpenAI-kompatibler Server mit https://, z. B. vLLM oder ein Proxy mit Zertifikat. http:// ist nicht erlaubt.",
         ),
     )
+
+    /** Null when [url] may be used. The app talks https only. */
+    fun validateBaseUrl(url: String): String? {
+        val value = url.trim()
+        if (value.isEmpty()) return null
+        if (value.startsWith("http://", ignoreCase = true)) {
+            return "Nur https:// ist erlaubt, die Adresse beginnt mit http://"
+        }
+        if (!value.startsWith("https://", ignoreCase = true)) {
+            return "Die Adresse muss mit https:// beginnen"
+        }
+        val host = runCatching { java.net.URI(value).host }.getOrNull()
+        if (host.isNullOrBlank()) return "Die Adresse ist ungültig"
+        return null
+    }
 
     fun byId(id: String?): LlmProvider? = all.firstOrNull { it.id == id }
 
@@ -196,10 +196,7 @@ class LlmCatalog(
 
     private fun fetch(baseUrl: String, apiKey: String, style: LlmApiStyle): List<String> {
         val url = when (style) {
-            LlmApiStyle.Gemini -> {
-                val key = if (apiKey.isNotBlank()) "?key=$apiKey" else ""
-                baseUrl.trimEnd('/') + "/v1beta/models$key"
-            }
+            LlmApiStyle.Gemini -> baseUrl.trimEnd('/') + "/v1beta/models"
             else -> when {
                 baseUrl.endsWith("/chat/completions") -> baseUrl.removeSuffix("/chat/completions") + "/models"
                 else -> baseUrl + "/models"
@@ -211,7 +208,7 @@ class LlmCatalog(
                 if (apiKey.isNotBlank()) builder.header("x-api-key", apiKey)
                 builder.header("anthropic-version", "2023-06-01")
             }
-            LlmApiStyle.Gemini -> Unit
+            LlmApiStyle.Gemini -> if (apiKey.isNotBlank()) builder.header("x-goog-api-key", apiKey)
             LlmApiStyle.OpenAi -> if (apiKey.isNotBlank()) {
                 builder.header("Authorization", "Bearer $apiKey")
             }
@@ -225,7 +222,7 @@ class LlmCatalog(
         }
     }
 
-    private fun parse(body: String): List<String> {
+    internal fun parse(body: String): List<String> {
         val root = json.parseToJsonElement(body).jsonObject
         val names = mutableListOf<String>()
         (root["data"] as? JsonArray)?.forEach { entry ->
@@ -242,11 +239,9 @@ class LlmCatalog(
                 if (methods == null || methods.contains("generateContent")) names += name
             }
         }
-        (root["models"] as? JsonArray)?.forEach { entry ->
-            val obj = entry as? JsonObject ?: return@forEach
-            val name = (obj["name"] as? JsonPrimitive)?.content
-            if (!name.isNullOrBlank() && names.none { it == name }) names += name
-        }
+        // Gemini names carry a "models/" prefix and were handled above, including the
+        // generateContent filter. Adding them again here produced "models/…" duplicates
+        // that later built ".../models/models/…" URLs.
         return names.distinct()
     }
 

@@ -41,6 +41,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import de.pierelucas.openjobnet.letter.LlmProviders
+import de.pierelucas.openjobnet.local.SendLimits
 import de.pierelucas.openjobnet.session.Accent
 import de.pierelucas.openjobnet.session.ApplicantProfile
 import de.pierelucas.openjobnet.session.LetterTemplate
@@ -67,6 +68,8 @@ fun SettingsScreen(
     language: String,
     notificationSound: Boolean,
     notificationVibration: Boolean,
+    initialSendGapSeconds: Int,
+    initialSendMaxPerRun: Int,
     initialSmtpHost: String,
     initialSmtpPort: Int,
     initialSmtpSecurity: SmtpSecurity,
@@ -84,6 +87,7 @@ fun SettingsScreen(
     onLanguage: (String) -> Unit,
     onSound: (Boolean) -> Unit,
     onVibration: (Boolean) -> Unit,
+    onSendLimits: (String, String) -> Unit,
     onSmtp: (String, Int, SmtpSecurity, String, String, String, String) -> Unit,
     onTestSmtp: () -> Unit,
 ) {
@@ -105,6 +109,10 @@ fun SettingsScreen(
         if (llmModels.isEmpty() && initialLlmBaseUrl.isNotBlank()) onFetchModels(true)
     }
 
+    var sendGap by remember(initialSendGapSeconds) { mutableStateOf(initialSendGapSeconds.toString()) }
+    var sendMax by remember(initialSendMaxPerRun) { mutableStateOf(initialSendMaxPerRun.toString()) }
+    val sendLimitsProblem = SendLimits.validate(sendGap, sendMax)
+
     var smtpHost by remember(initialSmtpHost) { mutableStateOf(initialSmtpHost) }
     var smtpPort by remember(initialSmtpPort) { mutableStateOf(initialSmtpPort.toString()) }
     var smtpUser by remember(initialSmtpUser) { mutableStateOf(initialSmtpUser) }
@@ -113,12 +121,29 @@ fun SettingsScreen(
     var smtpFromEmail by remember(initialSmtpFromEmail) { mutableStateOf(initialSmtpFromEmail) }
     var smtpSecurity by remember(initialSmtpSecurity) { mutableStateOf(initialSmtpSecurity) }
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp),
-    ) {
+    Column(Modifier.fillMaxSize()) {
+        if (smtpSecurity == SmtpSecurity.None) {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                Text(
+                    "SMTP ist ohne Verschlüsselung aktiv. Passwort, Mail und Anhänge gehen im Klartext über das Netz. Die Warnung bleibt sichtbar, solange diese Option gewählt ist.",
+                    modifier = Modifier.padding(12.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                )
+            }
+        }
+        Column(
+            Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
+        ) {
         Section("Profil")
         OutlinedTextField(
             value = name,
@@ -220,6 +245,10 @@ fun SettingsScreen(
             onValueChange = { llmUrl = it },
             label = { Text("Base-URL") },
             placeholder = { Text("https://api.openai.com/v1") },
+            isError = LlmProviders.validateBaseUrl(llmUrl) != null,
+            supportingText = {
+                Text(LlmProviders.validateBaseUrl(llmUrl) ?: "Nur https:// ist erlaubt")
+            },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -261,6 +290,8 @@ fun SettingsScreen(
             placeholder = { Text(if (llmConfigured) "gespeichert – leer lassen" else "sk-…") },
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
+            // Password type: keyboards must not learn or suggest the key.
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(8.dp))
@@ -348,6 +379,14 @@ fun SettingsScreen(
                 }
             }
         }
+        if (smtpSecurity == SmtpSecurity.None) {
+            Text(
+                "Ohne Verschlüsselung gehen Passwort, Mail und Anhänge im Klartext über das Netz.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(
             value = smtpUser,
@@ -364,6 +403,7 @@ fun SettingsScreen(
             placeholder = { Text(if (smtpConfigured) "gespeichert – leer lassen" else "") },
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(8.dp))
@@ -388,7 +428,7 @@ fun SettingsScreen(
                 onClick = {
                     onSmtp(
                         smtpHost,
-                        smtpPort.toIntOrNull() ?: 587,
+                        smtpPort.trim().toIntOrNull()?.takeIf { it in 1..65535 } ?: 587,
                         smtpSecurity,
                         smtpUser,
                         smtpPassword,
@@ -402,6 +442,57 @@ fun SettingsScreen(
             OutlinedButton(onClick = onTestSmtp, modifier = Modifier.weight(1f)) {
                 Text("Testmail")
             }
+        }
+
+        Spacer(Modifier.height(18.dp))
+        Section("Sammelversand")
+        Text(
+            "Gilt nur, wenn in der Entwurfsliste mehrere Bewerbungen auf einmal gesendet werden. " +
+                "Ein einzelner Versand wartet nie. Die App muss während des Sammelversands geöffnet bleiben.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = sendGap,
+            onValueChange = { sendGap = it.filter(Char::isDigit).take(3) },
+            label = { Text("Abstand zwischen zwei Mails (Sekunden)") },
+            supportingText = { Text("${SendLimits.MIN_GAP_SECONDS} bis ${SendLimits.MAX_GAP_SECONDS}, Standard ${SendLimits.DEFAULT_GAP_SECONDS}. 0 = ohne Wartezeit") },
+            isError = sendGap.trim().toIntOrNull()?.let { it !in SendLimits.MIN_GAP_SECONDS..SendLimits.MAX_GAP_SECONDS } != false,
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = sendMax,
+            onValueChange = { sendMax = it.filter(Char::isDigit).take(3) },
+            label = { Text("Höchstzahl Bewerbungen pro Durchgang") },
+            supportingText = { Text("${SendLimits.MIN_MAX_PER_RUN} bis ${SendLimits.MAX_MAX_PER_RUN}, Standard ${SendLimits.DEFAULT_MAX_PER_RUN}. Der Rest bleibt Entwurf") },
+            isError = sendMax.trim().toIntOrNull()?.let { it !in SendLimits.MIN_MAX_PER_RUN..SendLimits.MAX_MAX_PER_RUN } != false,
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (sendLimitsProblem != null) {
+            Spacer(Modifier.height(4.dp))
+            Text(sendLimitsProblem, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = { onSendLimits(sendGap, sendMax) },
+                enabled = sendLimitsProblem == null,
+                modifier = Modifier.weight(1f),
+            ) { Text("Speichern") }
+            OutlinedButton(
+                onClick = {
+                    sendGap = SendLimits.DEFAULT_GAP_SECONDS.toString()
+                    sendMax = SendLimits.DEFAULT_MAX_PER_RUN.toString()
+                    onSendLimits(sendGap, sendMax)
+                },
+                modifier = Modifier.weight(1f),
+            ) { Text("Standard") }
         }
 
         Spacer(Modifier.height(18.dp))
@@ -489,6 +580,7 @@ fun SettingsScreen(
 
         Spacer(Modifier.height(18.dp))
         Spacer(Modifier.height(24.dp))
+        }
     }
 }
 

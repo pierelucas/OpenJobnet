@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.AlertDialog
@@ -40,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import de.pierelucas.openjobnet.api.JobModel
+import de.pierelucas.openjobnet.local.BatchPlanner
 import de.pierelucas.openjobnet.local.CoverDraft
 import de.pierelucas.openjobnet.local.DraftKind
 import de.pierelucas.openjobnet.local.DraftStatus
@@ -60,12 +62,19 @@ fun ApplicationsScreen(
     letters: List<CoverDraft>,
     jobs: List<JobModel>,
     busy: Boolean,
+    jobsTotal: Int,
     batchRunning: Boolean,
+    sendGapSeconds: Int,
+    sendMaxPerRun: Int,
+    testMode: Boolean,
+    llmConfigured: Boolean,
+    smtpCleartext: Boolean,
     error: String?,
     onOpen: (CoverDraft) -> Unit,
     onDelete: (Set<String>) -> Unit,
     onExport: (Set<String>, Uri, Boolean) -> Unit,
-    onApplyAll: ((Boolean) -> Unit)?,
+    onGenerateAll: () -> Unit,
+    onSend: (Set<String>) -> Unit,
     onRefresh: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -94,12 +103,19 @@ fun ApplicationsScreen(
                 drafts = if (kind == DraftKind.Application) applications else letters,
                 jobs = jobs,
                 busy = busy,
+                jobsTotal = jobsTotal,
                 batchRunning = batchRunning && kind == DraftKind.Application,
+                sendGapSeconds = sendGapSeconds,
+                sendMaxPerRun = sendMaxPerRun,
+                testMode = testMode,
+                llmConfigured = llmConfigured,
+                smtpCleartext = smtpCleartext,
                 error = error,
                 onOpen = onOpen,
                 onDelete = onDelete,
                 onExport = onExport,
-                onApplyAll = if (kind == DraftKind.Application) onApplyAll else null,
+                onGenerateAll = if (kind == DraftKind.Application) onGenerateAll else null,
+                onSend = if (kind == DraftKind.Application) onSend else null,
                 onRefresh = onRefresh,
                 onDismiss = onDismiss,
                 showHeader = false,
@@ -114,12 +130,19 @@ fun DraftListScreen(
     drafts: List<CoverDraft>,
     jobs: List<JobModel>,
     busy: Boolean,
+    jobsTotal: Int,
     batchRunning: Boolean,
+    sendGapSeconds: Int,
+    sendMaxPerRun: Int,
+    testMode: Boolean,
+    llmConfigured: Boolean,
+    smtpCleartext: Boolean,
     error: String?,
     onOpen: (CoverDraft) -> Unit,
     onDelete: (Set<String>) -> Unit,
     onExport: (Set<String>, Uri, Boolean) -> Unit,
-    onApplyAll: ((Boolean) -> Unit)?,
+    onGenerateAll: (() -> Unit)?,
+    onSend: ((Set<String>) -> Unit)?,
     onRefresh: () -> Unit,
     onDismiss: () -> Unit,
     showHeader: Boolean = true,
@@ -127,7 +150,8 @@ fun DraftListScreen(
     var filter by remember { mutableStateOf(DraftFilter.All) }
     var selected by remember { mutableStateOf(setOf<String>()) }
     var deleteConfirm by remember { mutableStateOf(false) }
-    var applyDialog by remember { mutableStateOf(false) }
+    var generateDialog by remember { mutableStateOf(false) }
+    var sendDialog by remember { mutableStateOf(false) }
     var pendingExport by remember { mutableStateOf(setOf<String>()) }
     var pendingZip by remember { mutableStateOf(false) }
 
@@ -161,14 +185,14 @@ fun DraftListScreen(
             MessageBanner(error, isError = true, onDismiss = onDismiss)
             Spacer(Modifier.height(8.dp))
         }
-        if (onApplyAll != null) {
+        if (onGenerateAll != null) {
             Button(
-                onClick = { applyDialog = true },
+                onClick = { generateDialog = true },
                 enabled = !busy && !batchRunning && jobs.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Icon(Icons.Default.Send, contentDescription = null)
-                Text(" Bewerbung an alle Jobs")
+                Icon(Icons.Default.Edit, contentDescription = null)
+                Text(" Für alle Anschreiben generieren")
             }
             Spacer(Modifier.height(8.dp))
         }
@@ -185,20 +209,37 @@ fun DraftListScreen(
         Spacer(Modifier.height(6.dp))
 
         if (selected.isNotEmpty()) {
+            val allSelected = visible.isNotEmpty() && visible.all { it.id in selected }
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(10.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
             ) {
-                Row(Modifier.padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("${selected.size} ausgewählt", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
-                    TextButton(onClick = { pendingExport = selected; pendingZip = true; zipLauncher.launch(zipName(kind)) }) {
-                        Text("Export")
+                Column(Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("${selected.size} ausgewählt", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+                        TextButton(onClick = {
+                            selected = if (allSelected) emptySet() else visible.map { it.id }.toSet()
+                        }) { Text(if (allSelected) "Alle abwählen" else "Alle auswählen") }
                     }
-                    IconButton(onClick = { deleteConfirm = true }) {
-                        Icon(Icons.Default.Delete, contentDescription = "Löschen", tint = MaterialTheme.colorScheme.error)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (onSend != null) {
+                            Button(
+                                onClick = { sendDialog = true },
+                                enabled = !busy && !batchRunning,
+                            ) {
+                                Icon(Icons.Default.Send, contentDescription = null)
+                                Text(" Senden")
+                            }
+                        }
+                        TextButton(onClick = { pendingExport = selected; pendingZip = true; zipLauncher.launch(zipName(kind)) }) {
+                            Text("Export")
+                        }
+                        Spacer(Modifier.weight(1f))
+                        IconButton(onClick = { deleteConfirm = true }) {
+                            Icon(Icons.Default.Delete, contentDescription = "Löschen", tint = MaterialTheme.colorScheme.error)
+                        }
                     }
-                    TextButton(onClick = { selected = emptySet() }) { Text("Aufheben") }
                 }
             }
         } else if (visible.isNotEmpty()) {
@@ -217,7 +258,7 @@ fun DraftListScreen(
                     Text("Alle als ZIP")
                 }
                 TextButton(onClick = { selected = visible.map { it.id }.toSet() }) {
-                    Text("Auswählen")
+                    Text("Alle auswählen")
                 }
             }
         }
@@ -227,7 +268,7 @@ fun DraftListScreen(
                 Icons.Default.Email,
                 if (kind == DraftKind.Application) "Keine Bewerbungen" else "Keine Anschreiben",
                 if (kind == DraftKind.Application) {
-                    "Öffne eine Stelle und nutze „1-Klick bewerben“, „Entwurf“ oder „Nur Anschreiben“."
+                    "Öffne eine Stelle und nutze „1-Klick bewerben“, „Entwurf“ oder „Nur Anschreiben“, oder lass oben für alle Stellen Entwürfe generieren."
                 } else {
                     "Öffne eine Stelle und wähle „Nur Anschreiben“."
                 },
@@ -270,35 +311,170 @@ fun DraftListScreen(
         )
     }
 
-    if (applyDialog) {
+    if (generateDialog) {
+        val candidates = BatchPlanner.generationCandidates(jobs, drafts).size
+        val noAddress = BatchPlanner.generationWithoutAddress(jobs, drafts)
         AlertDialog(
-            onDismissRequest = { applyDialog = false },
-            title = { Text("An alle Jobs bewerben") },
+            onDismissRequest = { generateDialog = false },
+            title = { Text("Für alle Anschreiben generieren") },
             text = {
-                Text(
-                    "Es werden nur Jobs berücksichtigt, die noch keinen Entwurf haben und für die die Jobnet-Daten " +
-                        "eine E-Mail-Adresse enthalten. Jobs ohne Adresse werden übersprungen. " +
-                        "Der Lauf läuft im Vordergrund und kann abgebrochen werden.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    applyDialog = false
-                    onApplyAll?.invoke(false)
-                }) { Text("Nur erstellen") }
-            },
-            dismissButton = {
-                Row {
-                    TextButton(onClick = { applyDialog = false }) { Text("Abbrechen") }
-                    TextButton(onClick = {
-                        applyDialog = false
-                        onApplyAll?.invoke(true)
-                    }) { Text("Erstellen + senden") }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (candidates == 0) {
+                            "Keine passende Stelle: Es gibt keine aktive Stelle ohne Entwurf, für die Jobnet eine E-Mail-Adresse kennt."
+                        } else {
+                            (if (candidates == 1) "Für 1 Stelle entsteht ein Entwurf" else "Für $candidates Stellen entsteht je ein Entwurf") + " (aktiv, noch nicht beworben, mit E-Mail-Adresse). " +
+                                "Es wird nichts gesendet. Gesendet wird später aus der Entwurfsliste, mit Auswahl und Wartezeit."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    if (noAddress > 0) {
+                        Text(
+                            (if (noAddress == 1) "1 Stelle ohne Adresse wird" else "$noAddress Stellen ohne Adresse werden") +
+                                " übersprungen.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    if (jobsTotal > jobs.size) {
+                        Text(
+                            "Es sind ${jobs.size} von $jobsTotal Stellen geladen. Vor dem Generieren werden die restlichen Seiten nachgeladen (abbrechbar, mit kurzer Pause zwischen den Anfragen).",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    if (!llmConfigured) {
+                        Text(
+                            "Es ist kein LLM eingerichtet, es wird der Vorlagentext verwendet. Senden ist nicht Teil dieses Schritts. Fällt später ein eingerichtetes LLM aus, bleibt die Bewerbung automatisch Entwurf.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    } else {
+                        Text(
+                            "Fällt das LLM aus, bleibt die Bewerbung als Entwurf mit Vorlagentext liegen und ist vom Sammelversand ausgenommen.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             },
+            confirmButton = {
+                TextButton(
+                    enabled = candidates > 0,
+                    onClick = {
+                        generateDialog = false
+                        onGenerateAll?.invoke()
+                    },
+                ) { Text(if (!llmConfigured) "Fortfahren" else "Generieren") }
+            },
+            dismissButton = { TextButton(onClick = { generateDialog = false }) { Text("Abbrechen") } },
         )
     }
+
+    if (sendDialog) {
+        val plan = BatchPlanner.plan(selected, drafts, sendMaxPerRun)
+        val count = plan.toSend.size
+        val templateWarn = BatchPlanner.needsTemplateWarning(plan.toSend, llmConfigured)
+        AlertDialog(
+            onDismissRequest = { sendDialog = false },
+            title = {
+                Text(
+                    when (count) {
+                        0 -> "Nichts zu senden"
+                        1 -> "1 Bewerbung senden?"
+                        else -> "$count Bewerbungen senden?"
+                    },
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (testMode) {
+                        Text(
+                            "Testmodus: Es wird nichts gesendet. Auswahl, Wartezeit und Fortschritt laufen wie echt.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    if (templateWarn) {
+                        Text(
+                            "Es ist kein LLM eingerichtet, es wird der Vorlagentext verwendet. „Nur Entwurf“ belässt die Auswahl ungesendet. „Mit Vorlage senden“ verschickt mit der eingestellten Wartezeit.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    if (smtpCleartext) {
+                        Text(
+                            "SMTP ist ohne Verschlüsselung eingestellt. Passwort, Mail und Anhänge gehen im Klartext.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    Text(
+                        "Die Mails gehen über dein SMTP-Konto an die Arbeitgeber und lassen sich nicht zurückholen.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        "Zwischen zwei Mails liegen $sendGapSeconds s" +
+                            (if (count > 1) " (Dauer etwa ${formatDuration(BatchPlanner.estimatedSeconds(count, sendGapSeconds))})" else "") +
+                            ". Die App muss dafür geöffnet bleiben. Abbrechen ist jederzeit möglich.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    if (plan.deferred > 0) {
+                        Text(
+                            "Höchstzahl pro Durchgang: $sendMaxPerRun. Die ältesten $count werden gesendet, " +
+                                "${plan.deferred} bleiben Entwurf.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    val skipped = buildList {
+                        if (plan.skippedSent > 0) add("${plan.skippedSent} bereits gesendet")
+                        if (plan.skippedNoRecipient > 0) add("${plan.skippedNoRecipient} ohne gültige Adresse")
+                        if (plan.skippedHeld > 0) add("${plan.skippedHeld} mit Vorlagentext nach LLM-Ausfall (erst prüfen oder neu erzeugen)")
+                        if (plan.skippedOther > 0) add("${plan.skippedOther} andere")
+                    }
+                    if (skipped.isNotEmpty()) {
+                        Text(
+                            "Übersprungen: " + skipped.joinToString(", "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                if (count == 0) {
+                    TextButton(onClick = { sendDialog = false }) { Text("Schließen") }
+                } else if (templateWarn) {
+                    Column(horizontalAlignment = androidx.compose.ui.Alignment.End) {
+                        TextButton(onClick = { sendDialog = false }) { Text("Nur Entwurf") }
+                        TextButton(
+                            onClick = {
+                                val ids = selected
+                                sendDialog = false
+                                selected = emptySet()
+                                onSend?.invoke(ids)
+                            },
+                        ) { Text(if (testMode) "Mit Vorlage (Test)" else "Mit Vorlage senden") }
+                    }
+                } else {
+                    TextButton(
+                        enabled = count > 0,
+                        onClick = {
+                            val ids = selected
+                            sendDialog = false
+                            selected = emptySet()
+                            onSend?.invoke(ids)
+                        },
+                    ) { Text(if (testMode) "Testlauf starten" else "Jetzt senden") }
+                }
+            },
+            dismissButton = { TextButton(onClick = { sendDialog = false }) { Text("Abbrechen") } },
+        )
+    }
+}
+
+internal fun formatDuration(seconds: Long): String = when {
+    seconds < 60 -> "$seconds s"
+    seconds < 3600 -> "${seconds / 60} min" + (seconds % 60).let { if (it == 0L) "" else " $it s" }
+    else -> "${seconds / 3600} h ${(seconds % 3600) / 60} min"
 }
 
 @Composable
@@ -360,6 +536,14 @@ private fun DraftCard(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (draft.templateFallback && !draft.isSent) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Vorlagentext nach LLM-Ausfall: nicht im Sammelversand, bitte prüfen oder neu erzeugen",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
             if (draft.status == DraftStatus.Failed && !draft.error.isNullOrBlank()) {
                 Spacer(Modifier.height(4.dp))
                 Text(

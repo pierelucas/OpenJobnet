@@ -24,7 +24,12 @@ class DocumentStore(context: Context) {
         mutex.withLock {
             if (!metaFile.exists()) return@withLock emptyList()
             val raw = runCatching { metaFile.readText() }.getOrDefault("")
-            val documents = runCatching { decode(raw) }.getOrDefault(emptyList())
+            val documents = runCatching { decode(raw) }.getOrElse {
+                // Keep the unreadable file. The next import would otherwise overwrite it
+                // and orphan every stored document.
+                backupCorrupt()
+                emptyList()
+            }
             val missing = missingCategoryIds(raw)
             val migrated = documents.map { document ->
                 if (document.id in missing) migrateLegacy(document, activeCvId) else document
@@ -107,8 +112,20 @@ class DocumentStore(context: Context) {
         }.toSet()
     }.getOrDefault(emptySet())
 
-    private fun readMeta(): List<LocalDocument> = runCatching { decode(metaFile.readText()) }
-        .getOrDefault(emptyList())
+    private fun readMeta(): List<LocalDocument> {
+        if (!metaFile.exists()) return emptyList()
+        return runCatching { decode(metaFile.readText()) }.getOrElse {
+            backupCorrupt()
+            emptyList()
+        }
+    }
+
+    private fun backupCorrupt() {
+        runCatching {
+            val backup = File(metaFile.parentFile, metaFile.name + ".corrupt")
+            if (!backup.exists()) metaFile.copyTo(backup)
+        }
+    }
 
     private fun writeMeta(list: List<LocalDocument>) {
         val temp = File(metaFile.parentFile, metaFile.name + ".tmp")
@@ -124,11 +141,18 @@ class DocumentStore(context: Context) {
         }
     }
 
-    private fun sanitize(name: String): String =
-        name.substringAfterLast('/').replace(Regex("[^A-Za-z0-9._-]"), "_").take(80)
+    /** Letters incl. Umlaute stay readable: the name is the attachment name the employer sees. */
+    private fun sanitize(name: String): String = sanitizeName(name)
 
     companion object {
         const val MAX_BYTES = 15 * 1024 * 1024
+
+        fun sanitizeName(name: String): String =
+            name.substringAfterLast('/').substringAfterLast('\\')
+                .replace(Regex("[^\\p{L}\\p{N}._ ()-]"), "_")
+                .replace(Regex("\\s+"), " ")
+                .trim(' ', '.')
+                .take(80)
 
         /** Pure migration used by [load] and the unit tests. */
         fun migrateLegacy(document: LocalDocument, activeCvId: String): LocalDocument {

@@ -1,6 +1,7 @@
 package de.pierelucas.openjobnet.ui
 
 import android.annotation.SuppressLint
+import androidx.activity.compose.BackHandler
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebResourceError
@@ -37,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import de.pierelucas.openjobnet.api.isJobnetUrl
 import de.pierelucas.openjobnet.api.plainText
+import de.pierelucas.openjobnet.api.upgradeToHttps
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
 
@@ -48,8 +50,18 @@ fun WebContentScreen(
     onLoadingChanged: (Boolean) -> Unit = {},
 ) {
     var failed by remember(url) { mutableStateOf<String?>(null) }
+    var webView by remember { mutableStateOf<WebView?>(null) }
+    var canGoBack by remember(url) { mutableStateOf(false) }
+    // System back steps through the ad's own pages before leaving the screen.
+    BackHandler(enabled = canGoBack) { webView?.goBack() }
     AndroidView(
         modifier = Modifier.fillMaxSize(),
+        onRelease = { web ->
+            // Free the renderer when the screen leaves; it was kept alive before.
+            web.stopLoading()
+            web.destroy()
+            webView = null
+        },
         factory = { context ->
             WebView(context).apply {
                 layoutParams = ViewGroup.LayoutParams(
@@ -64,10 +76,46 @@ fun WebContentScreen(
                 settings.loadWithOverviewMode = false
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false
-                settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 CookieManager.getInstance().setAcceptCookie(true)
                 CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                webView = this
                 webViewClient = object : WebViewClient() {
+                    override fun doUpdateVisitedHistory(view: WebView?, historyUrl: String?, isReload: Boolean) {
+                        canGoBack = view?.canGoBack() == true
+                    }
+
+                    /**
+                     * mailto:, tel:, intent: links in an ad ("Bewerbung an …") failed with
+                     * ERR_UNKNOWN_URL_SCHEME and replaced the ad with an error. Hand them to the system.
+                     */
+                    override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                        val target = request?.url ?: return false
+                        val scheme = target.scheme?.lowercase()
+                        if (scheme == "https") return false
+                        if (scheme == "http") {
+                            // https only: reload the same address over https instead of an error page.
+                            if (request.isForMainFrame) view?.loadUrl(upgradeToHttps(target.toString()))
+                            return request.isForMainFrame
+                        }
+                        val intent = if (scheme == "intent") {
+                            runCatching {
+                                android.content.Intent.parseUri(target.toString(), android.content.Intent.URI_INTENT_SCHEME)
+                                    .apply {
+                                        // Never let an ad address a component or grant URI access.
+                                        component = null
+                                        selector = null
+                                        addCategory(android.content.Intent.CATEGORY_BROWSABLE)
+                                    }
+                            }.getOrNull()
+                        } else {
+                            android.content.Intent(android.content.Intent.ACTION_VIEW, target)
+                                .addCategory(android.content.Intent.CATEGORY_BROWSABLE)
+                        }
+                        if (intent != null) runCatching { context.startActivity(intent) }
+                        return true
+                    }
+
                     override fun onPageFinished(view: WebView?, finishedUrl: String?) {
                         onLoadingChanged(false)
                         view?.evaluateJavascript(FILL_AD_FRAME) { raw ->

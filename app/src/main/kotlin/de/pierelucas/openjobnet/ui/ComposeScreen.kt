@@ -48,6 +48,7 @@ import de.pierelucas.openjobnet.local.LocalDocument
 import de.pierelucas.openjobnet.session.WritingStyle
 import java.text.SimpleDateFormat
 import java.util.Date
+import androidx.compose.foundation.selection.toggleable
 import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -60,6 +61,8 @@ fun DraftEditorScreen(
     error: String?,
     profileReady: Boolean,
     smtpReady: Boolean,
+    llmConfigured: Boolean = true,
+    smtpCleartext: Boolean = false,
     onRecipient: (String) -> Unit,
     onSubject: (String) -> Unit,
     onLetter: (String) -> Unit,
@@ -91,6 +94,10 @@ fun DraftEditorScreen(
     var askSend by remember { mutableStateOf(false) }
     var askDelete by remember { mutableStateOf(false) }
     val disabled = busy || editor.generating || readOnly
+    // Ids of deleted documents stay in old drafts; doSend skips them, so do not count them.
+    val validAttachments = editor.attachmentIds.distinct().count { id ->
+        id == JOBNET_CV_ID || documents.any { it.id == id }
+    }
 
     Column(
         Modifier
@@ -100,6 +107,14 @@ fun DraftEditorScreen(
     ) {
         if (error != null) {
             MessageBanner(error, isError = true, onDismiss = onDismiss)
+            Spacer(Modifier.height(8.dp))
+        }
+        if (draft.templateFallback && !draft.isSent) {
+            MessageBanner(
+                "Das LLM war nicht erreichbar, der Text ist nur die Vorlage. Die Bewerbung wurde nicht gesendet und ist " +
+                    "vom Sammelversand ausgenommen, bis du den Text änderst oder neu erzeugst.",
+                isError = true,
+            ) {}
             Spacer(Modifier.height(8.dp))
         }
         if (!draft.error.isNullOrBlank()) {
@@ -166,6 +181,10 @@ fun DraftEditorScreen(
                 onValueChange = onRecipient,
                 label = { Text("Empfänger (E-Mail)") },
                 singleLine = true,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Email,
+                    autoCorrectEnabled = false,
+                ),
                 enabled = !readOnly,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -337,16 +356,32 @@ fun DraftEditorScreen(
             onDismissRequest = { askSend = false },
             title = { Text("Jetzt senden?") },
             text = {
-                Text(
-                    "Empfänger: ${editor.recipient.ifBlank { "—" }}\n\n" +
-                        "Gesendet wird der aktuelle Mailtext mit Anschreiben-PDF und " +
-                        if (editor.attachmentIds.isEmpty()) {
-                            "ohne weitere Anhänge."
-                        } else {
-                            "${editor.attachmentIds.size} ausgewählten Anhängen."
-                        },
-                    style = MaterialTheme.typography.bodySmall,
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Empfänger: ${editor.recipient.ifBlank { "—" }}\n\n" +
+                            "Gesendet wird der aktuelle Mailtext mit Anschreiben-PDF und " +
+                            when (validAttachments) {
+                                0 -> "ohne weitere Anhänge."
+                                1 -> "1 ausgewählten Anhang."
+                                else -> "$validAttachments ausgewählten Anhängen."
+                            },
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    if (!llmConfigured) {
+                        Text(
+                            "Es ist kein LLM eingerichtet. Es wird der vorliegende Text gesendet (Vorlage, falls nicht geändert).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    if (smtpCleartext) {
+                        Text(
+                            "SMTP ist ohne Verschlüsselung eingestellt. Passwort, Mail und Anhänge gehen im Klartext.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
             },
             confirmButton = {
                 TextButton(onClick = {
@@ -387,13 +422,20 @@ private fun AttachmentRow(
     enabled: Boolean,
     onToggle: () -> Unit,
 ) {
+    // The whole row is the touch target and one checkbox for TalkBack, not only the box.
     Row(
         Modifier
             .fillMaxWidth()
+            .toggleable(
+                value = checked,
+                enabled = enabled,
+                role = androidx.compose.ui.semantics.Role.Checkbox,
+                onValueChange = { onToggle() },
+            )
             .padding(vertical = 2.dp),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
     ) {
-        Checkbox(checked = checked, onCheckedChange = { onToggle() }, enabled = enabled)
+        Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
         Text(label, style = MaterialTheme.typography.bodySmall)
     }
 }

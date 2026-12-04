@@ -3,8 +3,6 @@ package de.pierelucas.openjobnet.session
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 
 data class Session(
     val accessToken: String,
@@ -16,20 +14,7 @@ data class Session(
 }
 
 class TokenStore(context: Context) {
-    private val prefs: SharedPreferences
-
-    init {
-        val masterKey = MasterKey.Builder(context)
-            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-            .build()
-        prefs = EncryptedSharedPreferences.create(
-            context,
-            FILE_NAME,
-            masterKey,
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-        )
-    }
+    private val prefs: SharedPreferences = openEncryptedPrefs(context, FILE_NAME)
 
     fun load(): Session? {
         val access = prefs.getString(KEY_ACCESS, null) ?: return null

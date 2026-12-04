@@ -1,5 +1,7 @@
 package de.pierelucas.openjobnet.ui
 
+import android.content.Intent
+import android.net.Uri
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +27,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -101,13 +104,14 @@ fun ChatThreadScreen(
     onDismiss: () -> Unit,
 ) {
     var text by remember { mutableStateOf("") }
+    val context = LocalContext.current
     val listState = rememberLazyListState()
     LaunchedEffect(lines.size) {
         if (lines.isNotEmpty()) listState.animateScrollToItem(lines.lastIndex)
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         SectionHeader(contact?.title ?: "Chat")
-        if (contact?.isRtc == true) {
+        if (de.pierelucas.openjobnet.session.Features.VIDEO_CALL && contact?.isRtc == true) {
             TextButton(onClick = onCall) { Text("Videoanruf") }
         }
         if (error != null) {
@@ -133,7 +137,22 @@ fun ChatThreadScreen(
                 ) {
                     Column(Modifier.padding(12.dp)) {
                         val images = chatImageSources(line.body)
-                        if (line.body.isNotBlank() && images.isEmpty()) {
+                        if (line.type == de.pierelucas.openjobnet.chat.CHAT_LINE_CALL_LINK) {
+                            val link = Regex("""https?://\S+""").find(line.body)?.value
+                            Text(
+                                "Gesprächslink",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            TextButton(
+                                onClick = {
+                                    if (link.isNullOrBlank()) return@TextButton
+                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(link))
+                                        .addCategory(Intent.CATEGORY_BROWSABLE)
+                                    runCatching { context.startActivity(intent) }
+                                },
+                            ) { Text(line.body) }
+                        } else if (line.body.isNotBlank() && images.isEmpty()) {
                             val link = Regex("""https?://\S+""").find(line.body)?.value
                             if (link != null) {
                                 TextButton(onClick = { onOpenLink(link) }) { Text(line.body) }

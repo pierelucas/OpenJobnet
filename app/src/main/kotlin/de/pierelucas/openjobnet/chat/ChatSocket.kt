@@ -17,6 +17,8 @@ class ChatSocket(http: OkHttpClient) {
         .readTimeout(0, TimeUnit.SECONDS)
         .pingInterval(30, TimeUnit.SECONDS)
         .build()
+    // Written on the main thread, read from OkHttp's listener thread.
+    @Volatile
     private var socket: WebSocket? = null
 
     var onText: (String) -> Unit = {}
@@ -32,6 +34,11 @@ class ChatSocket(http: OkHttpClient) {
         socket = http.newWebSocket(request, object : WebSocketListener() {
             override fun onMessage(webSocket: WebSocket, text: String) {
                 if (text.isNotEmpty()) onText(text)
+            }
+
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                // Answer the server's close frame; otherwise the socket hangs until timeout.
+                webSocket.close(1000, null)
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {

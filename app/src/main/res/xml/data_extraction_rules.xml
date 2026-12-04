@@ -1,9 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android 12+. allowBackup="false" does not stop device-to-device transfer.
+  Encrypted prefs are useless without the Keystore key of the old phone, so they
+  must not travel: tokens, SMTP password, LLM key and the Tink keyset file.
+-->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="openjobnet_session.xml" />
+        <exclude domain="sharedpref" path="openjobnet_secrets.xml" />
+        <exclude domain="sharedpref" path="__androidx_security_crypto_encrypted_prefs__.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="openjobnet_session.xml" />
+        <exclude domain="sharedpref" path="openjobnet_secrets.xml" />
+        <exclude domain="sharedpref" path="__androidx_security_crypto_encrypted_prefs__.xml" />
     </device-transfer>
 </data-extraction-rules>

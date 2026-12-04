@@ -25,6 +25,8 @@ import de.pierelucas.openjobnet.letter.LlmConfig
 import de.pierelucas.openjobnet.letter.LlmProviders
 import de.pierelucas.openjobnet.letter.ResumePdf
 import de.pierelucas.openjobnet.local.CoverDraft
+import de.pierelucas.openjobnet.local.BatchPlanner
+import de.pierelucas.openjobnet.local.JobPager
 import de.pierelucas.openjobnet.local.DocCategory
 import de.pierelucas.openjobnet.local.DocKind
 import de.pierelucas.openjobnet.local.DocumentStore
@@ -35,6 +37,8 @@ import de.pierelucas.openjobnet.local.ExportService
 import de.pierelucas.openjobnet.local.JOBNET_CV_ID
 import de.pierelucas.openjobnet.local.JobSnapshot
 import de.pierelucas.openjobnet.local.LocalDocument
+import de.pierelucas.openjobnet.local.SendLimiter
+import de.pierelucas.openjobnet.local.SendLimits
 import de.pierelucas.openjobnet.mail.MailAttachment
 import de.pierelucas.openjobnet.mail.SmtpConfig
 import de.pierelucas.openjobnet.mail.SmtpSender
@@ -53,6 +57,8 @@ import de.pierelucas.openjobnet.ui.DemoData
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -124,14 +130,26 @@ data class EditorState(
     val previewPath: String? = null,
 )
 
+enum class BatchMode { LoadJobs, Generate, Send }
+
 data class BatchState(
+    val mode: BatchMode,
     val total: Int,
     val done: Int = 0,
+    /** Generate: drafts created. Send: mails sent (in test mode: simulated). */
     val sent: Int = 0,
     val failed: Int = 0,
     val skipped: Int = 0,
-    val send: Boolean = false,
+    /** Generate: drafts that hold the template text after an LLM failure. */
+    val held: Int = 0,
+    /** Send: sendable drafts beyond the per-run maximum. They stay as drafts. */
+    val deferred: Int = 0,
+    /** Send: seconds until the next mail. 0 while a mail is going out. */
+    val waitSeconds: Int = 0,
+    val simulated: Boolean = false,
     val running: Boolean = true,
+    val cancelled: Boolean = false,
+    val summary: String? = null,
 )
 
 data class UiState(
@@ -176,6 +194,8 @@ data class UiState(
     val llmModels: List<String> = emptyList(),
     val llmModelsLive: Boolean? = null,
     val llmModelsLoading: Boolean = false,
+    val sendGapSeconds: Int = SendLimits.DEFAULT_GAP_SECONDS,
+    val sendMaxPerRun: Int = SendLimits.DEFAULT_MAX_PER_RUN,
     val smtpHost: String = "",
     val smtpPort: Int = 587,
     val smtpSecurity: SmtpSecurity = SmtpSecurity.StartTls,
@@ -232,7 +252,21 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val readSent = mutableSetOf<Int>()
     private var jobAdToken: String? = null
     private var batchJob: Job? = null
+    private var callLineSeq = 0
+
+    /** Negative ids, distinct from server message ids. Main thread only. */
+    private fun nextCallLineId(): Int {
+        callLineSeq += 1
+        return -(1_000_000 + callLineSeq)
+    }
     private val demoMode = BuildConfig.DEBUG && File(application.filesDir, "demo.flag").exists()
+
+    /**
+     * Demo stays offline even when an old session is stored: no Jobnet call, no SMTP.
+     * Before, a stored session let demo screens read and write the real account
+     * (delete note, delete message, send). An explicit login in demo ends the demo.
+     */
+    private var demoActive = demoMode
 
     private val _state = MutableStateFlow(
         UiState(
@@ -250,6 +284,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             language = settings.language,
             notificationSound = settings.notificationSound,
             notificationVibration = settings.notificationVibration,
+            sendGapSeconds = settings.sendGapSeconds,
+            sendMaxPerRun = settings.sendMaxPerRun,
             smtpHost = settings.smtpHost,
             smtpPort = settings.smtpPort,
             smtpSecurity = settings.smtpSecurity,
@@ -272,10 +308,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             if (demoMode) {
+                val first = de.pierelucas.openjobnet.ui.DemoData.page(0)
                 _state.update {
                     it.copy(
                         auth = AuthState.SignedIn,
-                        jobs = DemoData.jobs(),
+                        jobs = first.jobs,
+                        jobsTotal = first.count,
+                        jobsNextOffset = first.nextOffset,
                         account = DemoData.account(),
                         counts = DemoData.counts(),
                         notepad = DemoData.notepad(),
@@ -310,6 +349,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         when (route) {
             is Route.DraftDetail -> openDraft(route.id)
             is Route.Preview -> {
+                // The file name is stable per draft. Keeping the old path made the screen
+                // render the previous (or half-written) PDF before the new one was ready.
+                _state.update { it.copy(editor = it.editor?.copy(previewPath = null)) }
                 push(route)
                 preparePreview(route.id)
             }
@@ -326,7 +368,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
             Route.Account -> {
                 push(route)
-                if (!demoMode && _state.value.account == null) loadAccount()
+                if (!demoActive && _state.value.account == null) loadAccount()
             }
             Route.Settings -> push(route)
             Route.Resume -> {
@@ -340,7 +382,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             Route.Privacy -> {
                 push(route)
                 loadPrivacy()
-                if (!demoMode && _state.value.account == null) loadAccount()
+                if (!demoActive && _state.value.account == null) loadAccount()
             }
             is Route.MessageCompose -> {
                 // Clear first: opening draft B must not show draft A while B loads.
@@ -371,9 +413,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun loadTab(route: Route) {
         when (route) {
-            Route.Jobs -> if (!demoMode && _state.value.jobs.isEmpty()) loadJobs()
-            Route.Applications -> if (!demoMode && _state.value.jobs.isEmpty()) loadJobs()
-            Route.More -> if (!demoMode && _state.value.counts == null) loadCounts()
+            Route.Jobs -> if (!demoActive && _state.value.jobs.isEmpty()) loadJobs()
+            Route.Applications -> if (!demoActive && _state.value.jobs.isEmpty()) loadJobs()
+            Route.More -> if (!demoActive) {
+                if (_state.value.counts == null) loadCounts()
+                // The account card on "Mehr" showed "nicht geladen" until another screen loaded it.
+                if (_state.value.account == null) loadAccount()
+            }
             Route.Notepad -> loadNotepad()
             Route.Messages -> loadMessages()
             else -> Unit
@@ -439,6 +485,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     closeChat()
                     jobAdToken = null
+                    demoActive = false
                     store.save(access, refresh, response.expiresIn ?: 0L)
                     val drafts = draftStore.load()
                     val documents = documentStore.load(settings.legacyActiveCvId)
@@ -497,6 +544,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         language = settings.language,
         notificationSound = settings.notificationSound,
         notificationVibration = settings.notificationVibration,
+        sendGapSeconds = settings.sendGapSeconds,
+        sendMaxPerRun = settings.sendMaxPerRun,
         smtpHost = settings.smtpHost,
         smtpPort = settings.smtpPort,
         smtpSecurity = settings.smtpSecurity,
@@ -510,7 +559,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     // ---- Jobnet ----
 
     fun loadJobs() {
-        if (demoMode && store.load() == null) return
+        if (demoActive) {
+            val first = de.pierelucas.openjobnet.ui.DemoData.page(0)
+            _state.update {
+                it.copy(jobs = first.jobs, jobsTotal = first.count, jobsNextOffset = first.nextOffset)
+            }
+            return
+        }
         withSession { token ->
             val page = client.jobsPage(
                 token,
@@ -530,7 +585,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun loadMoreJobs() {
         val offset = _state.value.jobsNextOffset ?: return
-        if (demoMode && store.load() == null) return
+        if (demoActive) {
+            applyJobsPage(de.pierelucas.openjobnet.ui.DemoData.page(offset), replace = false)
+            return
+        }
         withSession { token ->
             val page = client.jobsPage(
                 token,
@@ -538,15 +596,19 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 offset = offset,
                 filters = _state.value.jobFilterSelection,
             )
-            _state.update { current ->
-                val merged = (current.jobs + page.jobs).distinctBy { it.id }
-                current.copy(
-                    jobs = merged,
-                    jobFilters = page.filters ?: current.jobFilters,
-                    jobsTotal = page.count,
-                    jobsNextOffset = page.nextOffset,
-                )
-            }
+            applyJobsPage(page, replace = false)
+        }
+    }
+
+    private fun applyJobsPage(page: de.pierelucas.openjobnet.api.JobsPage, replace: Boolean) {
+        _state.update { current ->
+            val merged = if (replace) page.jobs else de.pierelucas.openjobnet.local.JobPager.merge(current.jobs, page.jobs)
+            current.copy(
+                jobs = merged,
+                jobFilters = page.filters ?: current.jobFilters,
+                jobsTotal = maxOf(page.count, merged.size),
+                jobsNextOffset = page.nextOffset,
+            )
         }
     }
 
@@ -563,7 +625,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun openJob(job: JobModel) = navigate(Route.JobDetail(job))
 
     fun addToNotepad(job: JobModel) {
-        if (demoMode && store.load() == null) {
+        if (demoActive) {
             _state.update { it.copy(info = "Demo: Stelle würde im Notizblock landen") }
             return
         }
@@ -582,7 +644,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun loadCounts() {
-        if (demoMode && store.load() == null) return
+        if (demoActive) return
         withSession { token ->
             val counts = client.counts(token)
             _state.update { it.copy(counts = counts) }
@@ -596,7 +658,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun openJobAd(url: String) {
         if (url.isBlank()) return
         viewModelScope.launch {
-            val session = store.load()
+            val session = if (demoActive) null else store.load()
             if (session != null) {
                 val token = usableToken(session)
                 if (token == null) {
@@ -612,12 +674,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     /** Header for the in-app job ad WebView; empty for third-party hosts or signed out. */
     fun jobAdHeaders(url: String): Map<String, String> {
         if (!isJobnetUrl(url)) return emptyMap()
+        if (demoActive) return emptyMap()
         val token = jobAdToken ?: store.load()?.accessToken ?: return emptyMap()
         return mapOf("Authorization" to "Bearer $token")
     }
 
     fun markSeen(job: JobModel) {
-        if (demoMode && store.load() == null) {
+        if (demoActive) {
             _state.update { current ->
                 val detail = current.route as? Route.JobDetail
                 current.copy(
@@ -635,7 +698,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { current ->
             current.copy(
                 jobs = current.jobs.map { if (it.id == job.id) it.copy(seen = true) else it },
-                route = if (current.route is Route.JobDetail) {
+                route = if ((current.route as? Route.JobDetail)?.job?.id == job.id) {
                     Route.JobDetail(job.copy(seen = true))
                 } else {
                     current.route
@@ -648,14 +711,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val job = _state.value.jobs.firstOrNull { it.id == jobId }
         if (job == null) {
             _state.update { it.copy(info = "Stelle ist in der geladenen Liste nicht vorhanden") }
-            if (!demoMode && _state.value.jobs.isEmpty()) loadJobs()
+            if (!demoActive && _state.value.jobs.isEmpty()) loadJobs()
             return
         }
         navigate(Route.JobDetail(job))
     }
 
     fun loadNotepad() {
-        if (demoMode && store.load() == null) return
+        if (demoActive) return
         withSession { token ->
             val page = client.notepadPage(token, _state.value.notepadFilter.takeIf { it > 0 })
             _state.update {
@@ -670,6 +733,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setNoteStatus(noteId: Int, statusId: Int) {
+        if (!requireServerId(noteId)) return
         withSession { token ->
             client.updateNoteStatus(token, noteId, statusId)
             _state.update { current ->
@@ -688,6 +752,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deleteNote(noteId: Int) {
+        if (!requireServerId(noteId)) return
         withSession { token ->
             client.deleteNotepad(token, noteId)
             _state.update { current ->
@@ -728,7 +793,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun archiveNotepad(id: Int) = withSession { token ->
+    fun archiveNotepad(id: Int) {
+        if (!requireServerId(id)) return
+        archiveNotepadRemote(id)
+    }
+
+    private fun archiveNotepadRemote(id: Int) = withSession { token ->
         client.archiveNotepad(token, id)
         _state.update { current ->
             val onDetail = (current.route as? Route.NotepadDetail)?.id == id
@@ -743,7 +813,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun loadMessages() {
-        if (demoMode && store.load() == null) return
+        if (demoActive) return
         withSession { token ->
             val rows = client.messages(token, _state.value.messageType)
             _state.update { it.copy(messages = rows) }
@@ -805,7 +875,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 if (copyByEmail) put("copy_by_email", true)
             }
             client.sendMessage(token, payload)
-            val messages = client.messages(token, _state.value.messageType)
+            // A 401 here would make withSession retry the whole block and send twice.
+            val messages = reloadQuietly { client.messages(token, _state.value.messageType) }
+                ?: _state.value.messages
             _state.update { current ->
                 current.leavingCompose().copy(
                     messages = messages,
@@ -818,6 +890,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun sendMessage(text: String) = composeMessage("Nachricht über OpenJobnet", text)
 
     fun deleteMessage(id: Int) {
+        if (!requireServerId(id)) return
         withSession { token ->
             client.deleteMessage(token, id, _state.value.messageType)
             _state.update { current ->
@@ -841,7 +914,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     // ---- Resume editor ----
 
     fun loadResume() {
-        if (demoMode && store.load() == null) {
+        if (demoActive) {
             _state.update { it.copy(info = "Demo: Profildaten sind nicht mit Jobnet verbunden") }
             return
         }
@@ -859,7 +932,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         withSession { token ->
             val ok = client.saveEditor(token, patch, _state.value.language)
             if (!ok) throw JobnetException("Profil konnte nicht gespeichert werden")
-            val resume = client.editor(token, _state.value.language)
+            val resume = reloadQuietly { client.editor(token, _state.value.language) } ?: _state.value.resume
             _state.update { it.copy(resume = resume, info = info) }
         }
     }
@@ -867,7 +940,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     // ---- Questionnaire ----
 
     fun loadQuestionnaire() {
-        if (demoMode && store.load() == null) {
+        if (demoActive) {
             _state.update { it.copy(info = "Demo: Fragebogen ist nicht mit Jobnet verbunden") }
             return
         }
@@ -934,7 +1007,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
         withSession { token ->
             client.answerQuestionnaire(token, answers)
-            val pollAfter = client.questionnaire(token, _state.value.language)
+            val pollAfter = reloadQuietly { client.questionnaire(token, _state.value.language) }
             _state.update {
                 it.copy(
                     questionnaire = pollAfter,
@@ -966,7 +1039,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             client.saveMessageDraft(token, payload, draftId)
-            val messages = client.messages(token, 2)
+            val messages = reloadQuietly { client.messages(token, 2) } ?: _state.value.messages
             _state.update { current ->
                 current.leavingCompose().copy(
                     messages = messages,
@@ -1010,7 +1083,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openChat() {
-        if (demoMode && store.load() == null) {
+        if (demoActive) {
             _state.update { it.copy(info = "Demo: Chat ist nicht verbunden") }
             return
         }
@@ -1068,6 +1141,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startCall() {
+        if (!de.pierelucas.openjobnet.session.Features.VIDEO_CALL) return
         val id = (_state.value.route as? Route.ChatThread)?.id ?: return
         val contact = _state.value.chatContacts.firstOrNull { it.id == id }
         if (contact?.isRtc != true) return
@@ -1150,8 +1224,35 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
             is de.pierelucas.openjobnet.chat.ChatEvent.CallLink -> {
                 val thread = _state.value.route as? Route.ChatThread
-                val contact = _state.value.chatContacts.firstOrNull { it.id == thread?.id }
-                navigate(Route.Call(event.url, contact?.title.orEmpty(), contact?.photo.orEmpty()))
+                if (de.pierelucas.openjobnet.session.Features.VIDEO_CALL) {
+                    val contact = _state.value.chatContacts.firstOrNull { it.id == thread?.id }
+                    navigate(Route.Call(event.url, contact?.title.orEmpty(), contact?.photo.orEmpty()))
+                } else {
+                    // Flag off: no ring dialog. Place a quiet line with the link, or a short info.
+                    val contactId = de.pierelucas.openjobnet.chat.resolveCallLinkContact(
+                        fromId = event.fromId,
+                        toId = event.toId,
+                        selfId = _state.value.chatSelfId,
+                        currentThreadId = thread?.id,
+                        contactIds = _state.value.chatContacts.map { it.id }.toSet(),
+                    )
+                    val url = de.pierelucas.openjobnet.api.upgradeToHttps(event.url)
+                    if (contactId != null) {
+                        val line = de.pierelucas.openjobnet.chat.callLinkChatLine(
+                            url = url,
+                            contactId = contactId,
+                            selfId = _state.value.chatSelfId,
+                            nowMillis = System.currentTimeMillis(),
+                            id = nextCallLineId(),
+                        )
+                        _state.update { current ->
+                            val merged = current.chatLines.filterNot { it.id == line.id } + line
+                            current.copy(chatLines = merged.sortedBy { it.isoTime })
+                        }
+                    } else {
+                        _state.update { it.copy(info = "Gesprächslink empfangen: $url") }
+                    }
+                }
             }
             de.pierelucas.openjobnet.chat.ChatEvent.Ignored -> Unit
         }
@@ -1198,7 +1299,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun loadPrivacy() {
         if (_state.value.privacyText != null) return
-        if (demoMode && store.load() == null) {
+        if (demoActive) {
             _state.update { it.copy(privacyText = "Demo: Datenschutz ist nicht geladen.") }
             return
         }
@@ -1248,6 +1349,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectLlmProvider(providerId: String) {
         val provider = LlmProviders.byId(providerId) ?: return
+        // Switching to "custom" keeps the address; an old http:// address is refused in saveLlm.
         settings.llmProvider = provider.id
         if (provider.baseUrl.isNotBlank()) settings.llmBaseUrl = provider.baseUrl
         _state.update {
@@ -1267,6 +1369,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val baseUrl = _state.value.llmBaseUrl.trim()
         if (baseUrl.isBlank()) {
             _state.update { it.copy(error = "Zuerst eine Base-URL eintragen") }
+            return
+        }
+        LlmProviders.validateBaseUrl(baseUrl)?.let { problem ->
+            _state.update { it.copy(error = problem) }
             return
         }
         viewModelScope.launch {
@@ -1320,9 +1426,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                     val mime = resolver.getType(uri) ?: "application/octet-stream"
-                    val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
-                        ?: error("Datei nicht lesbar")
-                    check(bytes.size <= DocumentStore.MAX_BYTES) { "Datei ist größer als 15 MB" }
+                    // Read at most MAX_BYTES + 1: a huge pick must not load fully into memory first.
+                    val bytes = resolver.openInputStream(uri)?.use { input ->
+                        val buffer = java.io.ByteArrayOutputStream()
+                        val chunk = ByteArray(64 * 1024)
+                        var total = 0
+                        while (true) {
+                            val read = input.read(chunk)
+                            if (read < 0) break
+                            total += read
+                            check(total <= DocumentStore.MAX_BYTES) { "Datei ist größer als 15 MB" }
+                            buffer.write(chunk, 0, read)
+                        }
+                        buffer.toByteArray()
+                    } ?: error("Datei nicht lesbar")
                     val included = category == DocCategory.OwnCv &&
                         _state.value.documents.none { it.category == DocCategory.OwnCv && it.includeByDefault }
                     documentStore.import(name, mime, bytes, category, kind, included)
@@ -1431,7 +1548,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             link = (job.originalUrl ?: job.jobLink).orEmpty(),
             description = JobText.description(job.raw),
         ),
-        recipient = if (kind == DraftKind.Application) EmailFinder.best(job.raw).orEmpty() else "",
+        recipient = if (kind == DraftKind.Application) job.applyEmail.orEmpty() else "",
         subject = if (kind == DraftKind.Application) {
             "Bewerbung als ${job.position ?: "Mitarbeiter"}"
         } else {
@@ -1447,16 +1564,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             addDraft(draft)
             openDraft(draft.id)
             _state.update { it.copy(busy = true, error = null) }
-            generateFor(draft.id, WritingStyle.Standard, "")
+            val outcome = generateFor(draft.id, WritingStyle.Standard, "")
             _state.update { it.copy(busy = false) }
             if (sendNow && kind == DraftKind.Application) {
                 val current = _state.value.drafts.firstOrNull { it.id == draft.id }
-                if (current?.recipient.isNullOrBlank()) {
-                    _state.update {
+                when {
+                    // The LLM message from generateFor stays; nothing is sent with a template text.
+                    outcome == GenOutcome.TemplateAfterLlmFailure -> Unit
+                    outcome == GenOutcome.Failed -> Unit
+                    current?.recipient.isNullOrBlank() -> _state.update {
                         it.copy(info = "Kein Empfänger in den Jobnet-Daten. Bitte eintragen und senden.")
                     }
-                } else {
-                    sendDraft(draft.id)
+                    else -> sendDraft(draft.id, allowTemplateText = false)
                 }
             }
         }
@@ -1514,6 +1633,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun persistEditor(editor: EditorState) {
         mutateDraft(editor.draftId) {
+            // Whoever edits the text has read it: the template flag no longer blocks the batch send.
+            val edited = editor.letterText != it.letterText || editor.mailText != it.mailText
             it.copy(
                 recipient = editor.recipient.trim(),
                 subject = editor.subject.trim(),
@@ -1522,6 +1643,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 style = editor.style.name,
                 attachmentIds = editor.attachmentIds,
                 updatedAt = System.currentTimeMillis(),
+                templateFallback = it.templateFallback && !edited,
             )
         }
         _state.update { value ->
@@ -1538,17 +1660,22 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _state.update { it.copy(busy = true, error = null, info = null) }
             persistEditor(editor)
-            val ok = generateFor(editor.draftId, editor.style, editor.instruction)
+            val outcome = generateFor(editor.draftId, editor.style, editor.instruction)
             _state.update { it.copy(busy = false) }
-            if (ok && sendAfter) sendDraft(editor.draftId)
+            // Only a real LLM text goes out directly after generating.
+            if (outcome == GenOutcome.Ok && sendAfter) sendDraft(editor.draftId, allowTemplateText = false)
         }
     }
 
-    fun sendDraft(id: String) {
+    /**
+     * [allowTemplateText] is true for the manual send button in the editor: the user sees the text.
+     * 1-click and "generate and send" pass false so a template after an LLM failure never goes out.
+     */
+    fun sendDraft(id: String, allowTemplateText: Boolean = true) {
         viewModelScope.launch {
             _state.update { it.copy(busy = true, error = null) }
             _state.value.editor?.takeIf { it.draftId == id }?.let { persistEditor(it) }
-            val ok = doSend(id, quiet = false)
+            val ok = doSend(id, quiet = false, allowTemplateText = allowTemplateText)
             _state.update { it.copy(busy = false) }
             if (ok) {
                 _state.update { it.copy(info = "Bewerbung gesendet") }
@@ -1594,62 +1721,40 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---- Batch ----
 
-    fun applyToAll(sendNow: Boolean) {
+    /**
+     * "Für alle Anschreiben generieren": one draft per active, not yet applied job with an
+     * address. Nothing is sent. The drafts are sent later from the draft list.
+     */
+    fun generateForAll() {
         if (_state.value.busy || batchJob?.isActive == true) return
-        val existing = _state.value.drafts
-            .filter { it.kind == DraftKind.Application }
-            .map { it.job.id }
-            .toSet()
-        val sent = _state.value.applications
-            .filter { it.isSent }
-            .map { it.job.id }
-            .toSet()
-        val all = _state.value.jobs
-        val candidates = all.filter { it.id !in existing && it.id !in sent }
-            .filter { EmailFinder.best(it.raw) != null }
-        val skipped = all.size - candidates.size
-        if (candidates.isEmpty()) {
-            _state.update {
-                it.copy(info = "Keine neuen Jobs mit hinterlegter E-Mail-Adresse.")
-            }
-            return
-        }
-        _state.update {
-            it.copy(
-                batch = BatchState(total = candidates.size, skipped = skipped, send = sendNow),
-                error = null,
-                info = null,
-            )
-        }
         batchJob = viewModelScope.launch {
-            var done = 0
-            var sent = 0
-            var failed = 0
-            var skip = skipped
             try {
-                for (job in candidates) {
-                    currentCoroutineContext().ensureActive()
-                    val draft = newDraft(job, DraftKind.Application)
-                    addDraft(draft)
-                    val generated = generateFor(draft.id, WritingStyle.Standard, "")
-                    if (generated && sendNow) {
-                        if (doSend(draft.id, quiet = true)) sent++ else failed++
-                    }
-                    done++
+                val loaded = loadRemainingJobPages()
+                if (!loaded) return@launch
+                val candidates = BatchPlanner.generationCandidates(_state.value.jobs, _state.value.drafts)
+                val skipped = _state.value.jobs.size - candidates.size
+                if (candidates.isEmpty()) {
                     _state.update {
-                        it.copy(batch = it.batch?.copy(done = done, sent = sent, failed = failed, skipped = skip))
+                        it.copy(
+                            batch = it.batch?.copy(running = false, summary = "Keine neuen Jobs mit hinterlegter E-Mail-Adresse."),
+                            info = "Keine neuen Jobs mit hinterlegter E-Mail-Adresse.",
+                        )
                     }
+                    return@launch
                 }
-                val tail = if (sendNow) ", $sent gesendet, $failed Fehler" else ""
+                runGenerateFor(candidates, skipped)
+            } catch (cancel: CancellationException) {
+                val done = _state.value.batch?.done ?: 0
+                val total = _state.value.batch?.total ?: done
                 _state.update {
                     it.copy(
-                        batch = it.batch?.copy(running = false),
-                        info = "$done Bewerbungen erstellt$tail, $skip übersprungen",
+                        batch = it.batch?.copy(
+                            running = false,
+                            cancelled = true,
+                            summary = "Abgebrochen nach $done von $total",
+                        ),
+                        info = "Abgebrochen nach $done von $total",
                     )
-                }
-            } catch (cancel: CancellationException) {
-                _state.update {
-                    it.copy(batch = it.batch?.copy(running = false), info = "Abgebrochen nach $done von ${candidates.size}")
                 }
                 throw cancel
             } finally {
@@ -1658,9 +1763,248 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Fetches remaining job-list pages (GET only) with a short pause between requests.
+     * Returns false if the user cancelled. A network error or the page cap stops the
+     * backfill; generation then continues with whatever is already loaded.
+     */
+    private suspend fun loadRemainingJobPages(): Boolean {
+        if (_state.value.jobsNextOffset == null) return true
+        val startCount = _state.value.jobs.size
+        val advertised = maxOf(_state.value.jobsTotal, startCount)
+        _state.update {
+            it.copy(
+                batch = BatchState(mode = BatchMode.LoadJobs, total = advertised, done = startCount),
+                error = null,
+                info = null,
+            )
+        }
+        var pages = 0
+        var lastOffset: Int? = null
+        var stoppedEarly = false
+        try {
+            while (JobPager.shouldFetch(pages, _state.value.jobs.size, _state.value.jobsNextOffset, lastOffset)) {
+                currentCoroutineContext().ensureActive()
+                val offset = _state.value.jobsNextOffset ?: break
+                if (pages > 0) delay(JobPager.PAGE_GAP_MS)
+                currentCoroutineContext().ensureActive()
+                val before = _state.value.jobs.size
+                val page = if (demoActive) {
+                    de.pierelucas.openjobnet.ui.DemoData.page(offset)
+                } else {
+                    requestJobsPage(offset)
+                }
+                applyJobsPage(page, replace = false)
+                lastOffset = offset
+                pages++
+                val after = _state.value.jobs.size
+                _state.update {
+                    val total = maxOf(it.jobsTotal, it.jobs.size, advertised)
+                    it.copy(batch = it.batch?.copy(done = it.jobs.size, total = total))
+                }
+                if (page.jobs.isEmpty() || after <= before) {
+                    stoppedEarly = true
+                    break
+                }
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            _state.update {
+                it.copy(info = "Weitere Stellen konnten nicht geladen werden (${error.message?.take(80)}). Es geht mit den bereits geladenen weiter.")
+            }
+            stoppedEarly = true
+        }
+        if (_state.value.jobsNextOffset != null && JobPager.shouldFetch(pages, _state.value.jobs.size, _state.value.jobsNextOffset, lastOffset)) {
+            // Cap reached while the server still has pages.
+            stoppedEarly = true
+        }
+        if (stoppedEarly && _state.value.jobsNextOffset != null) {
+            _state.update {
+                val note = "Es wurden ${_state.value.jobs.size} von ${_state.value.jobsTotal} Stellen geladen (Limit oder Fehler). Es geht mit diesen weiter."
+                it.copy(info = it.info ?: note)
+            }
+        }
+        return true
+    }
+
+    /** Read-only list request, usable from an already running batch coroutine. */
+    private suspend fun requestJobsPage(offset: Int): de.pierelucas.openjobnet.api.JobsPage {
+        val session = store.load() ?: error("Nicht angemeldet")
+        var token = usableToken(session) ?: error("Sitzung abgelaufen")
+        val filters = _state.value.jobFilterSelection
+        return try {
+            client.jobsPage(token, type = 0, offset = offset, filters = filters)
+        } catch (error: de.pierelucas.openjobnet.api.JobnetException) {
+            if (error.status != 401) throw error
+            when (val refreshed = refreshToken(store.load()?.refreshToken ?: session.refreshToken)) {
+                is RefreshResult.Ok -> client.jobsPage(refreshed.token, type = 0, offset = offset, filters = filters)
+                is RefreshResult.Rejected -> {
+                    expire()
+                    error("Sitzung abgelaufen")
+                }
+                is RefreshResult.Unavailable -> throw de.pierelucas.openjobnet.api.JobnetException("Keine Verbindung. Die Anmeldung bleibt gespeichert.")
+            }
+        }
+    }
+
+    private suspend fun runGenerateFor(candidates: List<de.pierelucas.openjobnet.api.JobModel>, skipped: Int) {
+        _state.update {
+            it.copy(
+                batch = BatchState(mode = BatchMode.Generate, total = candidates.size, skipped = skipped),
+                error = null,
+            )
+        }
+        var done = 0
+        var created = 0
+        var failed = 0
+        var held = 0
+        var stoppedByLlm = false
+        for (job in candidates) {
+            currentCoroutineContext().ensureActive()
+            val draft = newDraft(job, DraftKind.Application)
+            addDraft(draft)
+            when (generateFor(draft.id, WritingStyle.Standard, "", quiet = true)) {
+                GenOutcome.Ok -> created++
+                GenOutcome.TemplateAfterLlmFailure -> {
+                    created++
+                    held++
+                    stoppedByLlm = true
+                }
+                GenOutcome.Failed -> failed++
+            }
+            done++
+            _state.update {
+                it.copy(batch = it.batch?.copy(done = done, sent = created, failed = failed, held = held))
+            }
+            if (stoppedByLlm) break
+        }
+        val rest = candidates.size - done
+        val summary = buildString {
+            append("$created Entwürfe erstellt")
+            if (failed > 0) append(", $failed Fehler")
+            if (held > 0) {
+                append(". LLM nicht erreichbar: der letzte Entwurf enthält nur den Vorlagentext und ist nicht ")
+                append("für den Sammelversand freigegeben. $rest weitere Stellen wurden nicht bearbeitet")
+            }
+            append(". Nichts wurde gesendet.")
+        }
+        _state.update {
+            it.copy(
+                batch = it.batch?.copy(running = false, summary = summary),
+                info = summary,
+            )
+        }
+    }
+
+    /**
+     * Batch send of the selected drafts with a gap between the mails and a maximum per run.
+     * In test mode the same loop runs (selection, waiting, progress, abort) but nothing is sent.
+     */
+    fun sendSelected(ids: Set<String>) {
+        if (batchJob?.isActive == true || _state.value.busy) return
+        val gap = settings.sendGapSeconds
+        val plan = BatchPlanner.plan(ids, _state.value.drafts, settings.sendMaxPerRun)
+        if (plan.toSend.isEmpty()) {
+            _state.update { it.copy(info = "Nichts zu senden: Die Auswahl enthält keinen versandfähigen Entwurf.") }
+            return
+        }
+        val simulated = demoActive
+        if (!simulated) {
+            if (!smtpConfig().configured) {
+                _state.update { it.copy(error = "SMTP ist nicht konfiguriert (Einstellungen)") }
+                return
+            }
+            if (settings.profile().name.isBlank()) {
+                _state.update { it.copy(error = "Profilname fehlt (Einstellungen)") }
+                return
+            }
+        }
+        _state.update {
+            it.copy(
+                batch = BatchState(
+                    mode = BatchMode.Send,
+                    total = plan.toSend.size,
+                    skipped = plan.skippedTotal,
+                    deferred = plan.deferred,
+                    simulated = simulated,
+                ),
+                error = null,
+                info = null,
+            )
+        }
+        batchJob = viewModelScope.launch {
+            val limiter = SendLimiter(gap * 1000L)
+            var done = 0
+            var sent = 0
+            var failed = 0
+            var skipped = plan.skippedTotal
+            try {
+                for (planned in plan.toSend) {
+                    currentCoroutineContext().ensureActive()
+                    limiter.awaitTurn { remaining ->
+                        val seconds = ((remaining + 999) / 1000).toInt()
+                        _state.update { it.copy(batch = it.batch?.copy(waitSeconds = seconds)) }
+                    }
+                    currentCoroutineContext().ensureActive()
+                    _state.update { it.copy(batch = it.batch?.copy(waitSeconds = 0)) }
+                    // State may have changed while waiting (sent by hand, deleted, edited).
+                    val current = _state.value.drafts.firstOrNull { it.id == planned.id }
+                    if (current == null || !BatchPlanner.isSendable(current)) {
+                        skipped++
+                    } else if (simulated) {
+                        sent++
+                        limiter.markAttempt()
+                    } else {
+                        val ok = doSend(current.id, quiet = true, allowTemplateText = false)
+                        limiter.markAttempt()
+                        if (ok) sent++ else failed++
+                    }
+                    done++
+                    _state.update {
+                        it.copy(batch = it.batch?.copy(done = done, sent = sent, failed = failed, skipped = skipped))
+                    }
+                }
+                finishSend(plan.deferred, done, sent, failed, skipped, simulated, cancelled = false)
+            } catch (cancel: CancellationException) {
+                finishSend(plan.deferred, done, sent, failed, skipped, simulated, cancelled = true)
+                throw cancel
+            } finally {
+                batchJob = null
+            }
+        }
+    }
+
+    private fun finishSend(
+        deferred: Int,
+        done: Int,
+        sent: Int,
+        failed: Int,
+        skipped: Int,
+        simulated: Boolean,
+        cancelled: Boolean,
+    ) {
+        val total = _state.value.batch?.total ?: done
+        val summary = buildString {
+            append(if (cancelled) "Abgebrochen nach $done von $total. " else "")
+            append(if (simulated) "Testmodus: $sent würden gesendet, nichts wurde gesendet" else "$sent gesendet")
+            if (failed > 0) append(", $failed Fehler")
+            if (skipped > 0) append(", $skipped übersprungen")
+            if (deferred > 0) append(". $deferred weitere bleiben Entwurf (Höchstzahl pro Durchgang)")
+            if (cancelled && total > done) append(". ${total - done} nicht mehr bearbeitet, bleiben Entwurf")
+        }
+        _state.update {
+            it.copy(
+                batch = it.batch?.copy(running = false, cancelled = cancelled, waitSeconds = 0, summary = summary),
+                info = summary,
+            )
+        }
+    }
+
     fun cancelBatch() {
+        // The coroutine writes the summary. A mail that is already on its way still finishes
+        // and is marked as sent (NonCancellable in doSend).
         batchJob?.cancel()
-        _state.update { it.copy(batch = it.batch?.copy(running = false)) }
     }
 
     fun clearBatch() {
@@ -1689,7 +2033,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                                 ),
                             )
                         } else {
-                            ExportService.writeZip(out, drafts, settings.profile(), settings.letterTemplate)
+                            ExportService.writeZip(out, drafts, settings.profile(), settings.letterTemplate) {
+                                attachmentNames(it.attachmentIds)
+                            }
                         }
                     } ?: error("Ziel nicht beschreibbar")
                 }
@@ -1743,7 +2089,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 withContext(Dispatchers.IO) {
                     val dir = File(getApplication<Application>().cacheDir, "exports").apply { mkdirs() }
                     val file = File(dir, "preview-${draft.id}.pdf")
-                    file.outputStream().use {
+                    val temp = File(dir, "preview-${draft.id}.pdf.tmp")
+                    temp.outputStream().use {
                         DinLetter.render(
                             settings.profile(),
                             draft,
@@ -1751,6 +2098,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                             it,
                             attachmentNames,
                         )
+                    }
+                    if (!temp.renameTo(file)) {
+                        temp.copyTo(file, overwrite = true)
+                        temp.delete()
                     }
                     file
                 }
@@ -1780,6 +2131,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun saveLlm(baseUrl: String, model: String, apiKey: String) {
+        LlmProviders.validateBaseUrl(baseUrl)?.let { problem ->
+            _state.update { it.copy(error = "LLM nicht gespeichert: $problem") }
+            return
+        }
         settings.llmBaseUrl = baseUrl
         settings.llmModel = model
         settings.llmProvider = LlmProviders.byBaseUrl(baseUrl)?.id ?: "custom"
@@ -1809,6 +2164,25 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun setNotificationVibration(enabled: Boolean) {
         settings.notificationVibration = enabled
         _state.update { it.copy(notificationVibration = enabled) }
+    }
+
+    fun saveSendLimits(gapText: String, maxText: String) {
+        val problem = SendLimits.validate(gapText, maxText)
+        if (problem != null) {
+            _state.update { it.copy(error = "Sammelversand nicht gespeichert. $problem") }
+            return
+        }
+        settings.sendGapSeconds = gapText.trim().toInt()
+        settings.sendMaxPerRun = maxText.trim().toInt()
+        _state.update {
+            it.copy(
+                sendGapSeconds = settings.sendGapSeconds,
+                sendMaxPerRun = settings.sendMaxPerRun,
+                error = null,
+                info = "Sammelversand gespeichert: ${settings.sendGapSeconds} s Abstand, " +
+                    "höchstens ${settings.sendMaxPerRun} pro Durchgang",
+            )
+        }
     }
 
     fun saveSmtp(
@@ -1842,6 +2216,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun testSmtp() {
+        if (demoActive) {
+            _state.update { it.copy(info = "Demo-Modus: kein Mailversand") }
+            return
+        }
         val config = smtpConfig()
         if (!config.configured) {
             _state.update { it.copy(error = "SMTP ist nicht vollständig konfiguriert") }
@@ -1928,13 +2306,31 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---- Internal ----
 
-    private suspend fun generateFor(id: String, style: WritingStyle, instruction: String): Boolean {
-        val draft = _state.value.drafts.firstOrNull { it.id == id } ?: return false
+    /** Result of one letter generation. */
+    private enum class GenOutcome {
+        /** Nothing was generated (error, draft gone). */
+        Failed,
+
+        /** LLM text, or the template because no LLM is configured at all (chosen by the user). */
+        Ok,
+
+        /** An LLM is configured but failed: the draft holds the template text and is not sent. */
+        TemplateAfterLlmFailure,
+    }
+
+    private suspend fun generateFor(
+        id: String,
+        style: WritingStyle,
+        instruction: String,
+        quiet: Boolean = false,
+    ): GenOutcome {
+        val draft = _state.value.drafts.firstOrNull { it.id == id } ?: return GenOutcome.Failed
         val result = runCatching {
             generator.generate(llmConfig(), settings.profile(), draft.job, style, instruction)
         }.getOrElse { error ->
-            _state.update { it.copy(error = error.message ?: "Erzeugung fehlgeschlagen") }
-            return false
+            if (error is CancellationException) throw error
+            if (!quiet) _state.update { it.copy(error = error.message ?: "Erzeugung fehlgeschlagen") }
+            return GenOutcome.Failed
         }
         mutateDraft(id) {
             it.copy(
@@ -1944,11 +2340,19 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 subject = it.subject.ifBlank { "Bewerbung als ${it.job.title}" },
                 updatedAt = System.currentTimeMillis(),
                 error = null,
+                templateFallback = result.llmFailed,
+                usedLlm = result.usedLlm,
             )
+        }
+        val message = if (result.llmFailed) {
+            "${result.warning ?: "LLM nicht erreichbar."} Die Bewerbung wurde NICHT gesendet und liegt als " +
+                "Entwurf bereit. Bitte Text prüfen oder später neu erzeugen."
+        } else {
+            result.warning
         }
         _state.update { value ->
             val updated = value.drafts.firstOrNull { it.id == id }
-            if (value.editor?.draftId == id && updated != null) {
+            val withEditor = if (value.editor?.draftId == id && updated != null) {
                 value.copy(
                     editor = value.editor.copy(
                         subject = updated.subject,
@@ -1959,13 +2363,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         generating = false,
                         previewPath = null,
                     ),
-                    info = result.warning ?: value.info,
                 )
             } else {
-                value.copy(info = result.warning ?: value.info)
+                value
+            }
+            when {
+                quiet -> withEditor
+                result.llmFailed -> withEditor.copy(error = message)
+                else -> withEditor.copy(info = message ?: withEditor.info)
             }
         }
-        return true
+        return if (result.llmFailed) GenOutcome.TemplateAfterLlmFailure else GenOutcome.Ok
     }
 
     /** Loads the Jobnet resume once when it is selected as an attachment. */
@@ -1978,9 +2386,35 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         return resume
     }
 
-    private suspend fun doSend(id: String, quiet: Boolean): Boolean {
+    /** Ids whose mail is going out right now. Main thread only. A second send of the same id is refused. */
+    private val sendingIds = mutableSetOf<String>()
+
+    private suspend fun doSend(id: String, quiet: Boolean, allowTemplateText: Boolean = true): Boolean {
+        if (!sendingIds.add(id)) return false
+        try {
+            return doSendOnce(id, quiet, allowTemplateText)
+        } finally {
+            sendingIds.remove(id)
+        }
+    }
+
+    private suspend fun doSendOnce(id: String, quiet: Boolean, allowTemplateText: Boolean): Boolean {
         var draft = _state.value.drafts.firstOrNull { it.id == id }
             ?: return false
+        // A sent application is read-only. Never send it a second time.
+        if (draft.isSent) return false
+        if (draft.templateFallback && !allowTemplateText) {
+            if (!quiet) {
+                _state.update {
+                    it.copy(error = "Der Text ist eine Vorlage nach einem LLM-Ausfall. Nicht gesendet, bitte prüfen.")
+                }
+            }
+            return false
+        }
+        if (demoActive) {
+            _state.update { it.copy(info = "Demo-Modus: kein Mailversand, Entwurf bleibt offen") }
+            return false
+        }
         val profile = settings.profile()
         if (profile.name.isBlank()) {
             markFailed(id, "Profilname fehlt")
@@ -1988,10 +2422,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             return false
         }
         if (draft.letterText.isBlank()) {
-            if (!generateFor(id, runCatching { WritingStyle.valueOf(draft.style) }
-                    .getOrDefault(WritingStyle.Standard), "")
-            ) return false
+            val outcome = generateFor(
+                id,
+                runCatching { WritingStyle.valueOf(draft.style) }.getOrDefault(WritingStyle.Standard),
+                "",
+                quiet = quiet,
+            )
+            if (outcome == GenOutcome.Failed) return false
             draft = _state.value.drafts.firstOrNull { it.id == id } ?: return false
+            // Generated just now and the LLM failed: keep it as a draft, send nothing.
+            if (draft.templateFallback && !allowTemplateText) return false
         }
         if (draft.recipient.isBlank() || !draft.recipient.contains('@')) {
             _state.update { it.copy(error = "Kein gültiger Empfänger") }
@@ -2004,7 +2444,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(error = "SMTP ist nicht konfiguriert (Einstellungen)") }
             return false
         }
-        return runCatching {
+        // Once the mail is on its way, a cancel must not stop before the draft is marked.
+        // Otherwise a sent mail would stay "open" and could go out a second time.
+        return withContext(NonCancellable) { runCatching {
             val selected = draft.attachmentIds.distinct()
             val documentsById = _state.value.documents.associateBy { it.id }
             val ordered = selected.sortedBy { attachmentId ->
@@ -2059,7 +2501,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 if (!quiet) _state.update { it.copy(error = message) }
                 false
             },
-        )
+        ) }
     }
 
     private suspend fun markFailed(id: String, message: String) {
@@ -2106,6 +2548,22 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         fromEmail = settings.smtpFromEmail,
     )
 
+    /** Reload after a successful write. Any failure keeps the old data instead of retrying the write. */
+    private suspend fun <T> reloadQuietly(block: suspend () -> T): T? = try {
+        block()
+    } catch (cancel: CancellationException) {
+        throw cancel
+    } catch (error: Exception) {
+        null
+    }
+
+    /** Rows without a server id (negative) must never reach a write endpoint. */
+    private fun requireServerId(id: Int): Boolean {
+        if (id > 0) return true
+        _state.update { it.copy(error = "Eintrag ohne Jobnet-Id, Aktion nicht möglich") }
+        return false
+    }
+
     private fun fail(error: Throwable) {
         _state.update {
             it.copy(busy = false, error = error.message ?: "Anfrage fehlgeschlagen")
@@ -2114,6 +2572,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun withSession(block: suspend (String) -> Unit) {
         viewModelScope.launch {
+            if (demoActive) {
+                _state.update { it.copy(busy = false, info = "Demo-Modus: keine Jobnet-Verbindung") }
+                return@launch
+            }
             _state.update { it.copy(busy = true, error = null) }
             val session = store.load()
             if (session == null) {
@@ -2154,6 +2616,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         error = error.message ?: "Anfrage fehlgeschlagen",
                     )
                 }
+            } catch (cancel: CancellationException) {
+                // Leaving the screen or clearing the ViewModel is not an error to show.
+                _state.update { it.copy(busy = false) }
+                throw cancel
             } catch (error: Exception) {
                 _state.update { it.copy(busy = false, error = error.message ?: "Anfrage fehlgeschlagen") }
             }
@@ -2197,10 +2663,24 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(auth = AuthState.SignedIn) }
             RefreshResult.Ok(access)
         } catch (error: JobnetException) {
-            if (error.status == 401 || error.status == 403) RefreshResult.Rejected else RefreshResult.Unavailable
+            refreshOutcome(error.status)
+        } catch (error: CancellationException) {
+            throw error
         } catch (error: Exception) {
             RefreshResult.Unavailable
         }
+    }
+
+    /**
+     * A client error means the refresh token is dead (400, 401, 403, 404, 422 …).
+     * Before, only 401/403 counted, so a 400 kept a dead session forever and every
+     * screen failed with "Keine Verbindung". Timeouts, rate limits and 5xx stay retryable.
+     */
+    private fun refreshOutcome(status: Int?): RefreshResult = when {
+        status == null -> RefreshResult.Unavailable
+        status == 408 || status == 429 -> RefreshResult.Unavailable
+        status in 400..499 -> RefreshResult.Rejected
+        else -> RefreshResult.Unavailable
     }
 
     private fun expire() {

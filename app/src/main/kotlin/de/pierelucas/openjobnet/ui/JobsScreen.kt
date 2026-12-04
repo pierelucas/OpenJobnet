@@ -67,6 +67,7 @@ fun JobsScreen(
     hasMore: Boolean = false,
     onLoadMore: () -> Unit = {},
     appliedIds: Set<Int> = emptySet(),
+    selectedFilters: Map<String, String> = emptyMap(),
     onDismiss: () -> Unit,
 ) {
     var showFilters by remember { mutableStateOf(false) }
@@ -86,7 +87,8 @@ fun JobsScreen(
                 Icon(Icons.Default.FilterList, contentDescription = null)
                 Text(" Filter")
             }
-            val active = filters?.selected.orEmpty()
+            // Also offered when the server sent no filter block for the current selection.
+            val active = selectedFilters.ifEmpty { filters?.selected.orEmpty() }
             if (active.isNotEmpty()) {
                 TextButton(onClick = onClearFilters, enabled = !busy) { Text("Zurücksetzen") }
             }
@@ -113,7 +115,8 @@ fun JobsScreen(
                 itemsIndexed(jobs, key = { index, job -> "${job.id}-$index" }) { _, job ->
                     JobCard(
                         job,
-                        hasEmail = EmailFinder.best(job.raw) != null,
+                        // applyEmail is computed once per job, not on every recomposition.
+                        hasEmail = job.applyEmail != null,
                         applied = job.id in appliedIds,
                     ) { onOpen(job) }
                 }
@@ -133,7 +136,7 @@ fun JobsScreen(
     if (showFilters) {
         JobsFilterDialog(
             filters = filters,
-            selected = filters?.selected.orEmpty(),
+            selected = selectedFilters.ifEmpty { filters?.selected.orEmpty() },
             onApply = { selection ->
                 showFilters = false
                 onApplyFilters(selection)
@@ -254,6 +257,8 @@ fun JobDetailScreen(
     busy: Boolean,
     error: String?,
     applied: Boolean = false,
+    llmConfigured: Boolean = true,
+    smtpCleartext: Boolean = false,
     onSeen: () -> Unit,
     onApply: () -> Unit,
     onDraft: () -> Unit,
@@ -265,8 +270,9 @@ fun JobDetailScreen(
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val link = job.originalUrl ?: job.jobLink
-    val emails = remember(job.id, job.raw) { EmailFinder.candidates(job.raw) }
-    val primaryEmail = job.applyEmail ?: emails.firstOrNull()
+    val emails = remember(job.id, job.raw) { EmailFinder.candidatesForJob(job.contact?.email, job.raw) }
+    // Same rule as the draft and the batch: what the dialog shows is what gets used.
+    val primaryEmail = job.applyEmail
     val phone = job.contact?.phone
     val description = remember(job.id, job.raw) { JobText.description(job.raw) }
     var confirm by remember { mutableStateOf(false) }
@@ -452,19 +458,51 @@ fun JobDetailScreen(
     if (confirm) {
         AlertDialog(
             onDismissRequest = { confirm = false },
-            title = { Text("Bewerbung senden?") },
+            title = { Text(if (llmConfigured) "Bewerbung senden?" else "Kein LLM eingerichtet") },
             text = {
-                Text(
-                    "An: ${primaryEmail ?: "—"}\n\n" +
-                        "Anschreiben und Mailtext werden erzeugt und sofort per SMTP gesendet.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        buildString {
+                            append("An: " + (primaryEmail ?: "—") + "\n\n")
+                            if (!llmConfigured) {
+                                append("Es ist kein LLM eingerichtet, es wird der Vorlagentext verwendet. ")
+                                append("Nur Entwurf speichert ohne zu senden. Mit Vorlage senden verschickt den Vorlagentext wie bisher.")
+                            } else {
+                                append("Anschreiben und Mailtext werden erzeugt und sofort per SMTP gesendet. ")
+                                append("Fällt das konfigurierte LLM aus, wird nichts gesendet: die Bewerbung bleibt als Entwurf liegen.")
+                            }
+                            if (applied) append("\n\nAchtung: Auf diese Stelle hast du dich bereits beworben.")
+                            if (!job.active) append("\n\nAchtung: Die Stelle ist als nicht aktiv markiert.")
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    if (smtpCleartext) {
+                        Text(
+                            "SMTP ist ohne Verschlüsselung eingestellt. Passwort, Mail und Anhänge gehen im Klartext.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    confirm = false
-                    onApply()
-                }) { Text("Jetzt senden") }
+                if (llmConfigured) {
+                    TextButton(onClick = {
+                        confirm = false
+                        onApply()
+                    }) { Text("Jetzt senden") }
+                } else {
+                    Column(horizontalAlignment = androidx.compose.ui.Alignment.End) {
+                        TextButton(onClick = {
+                            confirm = false
+                            onDraft()
+                        }) { Text("Nur Entwurf") }
+                        TextButton(onClick = {
+                            confirm = false
+                            onApply()
+                        }) { Text("Mit Vorlage senden") }
+                    }
+                }
             },
             dismissButton = {
                 TextButton(onClick = { confirm = false }) { Text("Abbrechen") }

@@ -55,10 +55,14 @@ class SmtpSender {
             put("mail.smtp.writetimeout", "30000")
             put("mail.mime.charset", "UTF-8")
             when (config.security) {
-                SmtpSecurity.Ssl -> put("mail.smtp.ssl.enable", "true")
+                SmtpSecurity.Ssl -> {
+                    put("mail.smtp.ssl.enable", "true")
+                    putTlsDefaults()
+                }
                 SmtpSecurity.StartTls -> {
                     put("mail.smtp.starttls.enable", "true")
                     put("mail.smtp.starttls.required", "true")
+                    putTlsDefaults()
                 }
                 SmtpSecurity.None -> Unit
             }
@@ -76,6 +80,7 @@ class SmtpSender {
             setFrom(InternetAddress(config.fromEmail, config.fromName.ifBlank { null }, "UTF-8"))
             setRecipients(Message.RecipientType.TO, InternetAddress.parse(to, false))
             setSubject(subject, "UTF-8")
+            sentDate = java.util.Date()
             setHeader("X-Mailer", "OpenJobnet")
         }
 
@@ -96,5 +101,21 @@ class SmtpSender {
         message.saveChanges()
 
         Transport.send(message)
+    }
+
+    companion object {
+        /**
+         * JavaMail 1.6 checks the certificate chain but not the host name unless this is set.
+         * Without it any valid certificate for another host would be accepted (MITM).
+         */
+        internal fun Properties.putTlsDefaults() {
+            put("mail.smtp.ssl.checkserveridentity", "true")
+            put("mail.smtp.ssl.protocols", "TLSv1.2 TLSv1.3")
+        }
+
+        /** Exposed for tests: the properties [send] uses for a configuration. */
+        internal fun tlsProperties(security: SmtpSecurity): Properties = Properties().apply {
+            if (security != SmtpSecurity.None) putTlsDefaults()
+        }
     }
 }

@@ -46,6 +46,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.pierelucas.openjobnet.AppViewModel
+import de.pierelucas.openjobnet.BatchMode
+import de.pierelucas.openjobnet.BatchState
 import de.pierelucas.openjobnet.AuthState
 import de.pierelucas.openjobnet.Route
 import de.pierelucas.openjobnet.local.DocCategory
@@ -59,6 +61,13 @@ import de.pierelucas.openjobnet.ui.theme.OpenJobnetTheme
 fun AppRoot(vm: AppViewModel) {
     val state by vm.state.collectAsState()
     val snackbar = remember { SnackbarHostState() }
+    // A batch send only runs while the app is open, so the screen stays on meanwhile.
+    val view = androidx.compose.ui.platform.LocalView.current
+    val batchSending = state.batch?.running == true
+    androidx.compose.runtime.DisposableEffect(batchSending) {
+        view.keepScreenOn = batchSending
+        onDispose { view.keepScreenOn = false }
+    }
 
     LaunchedEffect(state.error, state.info) {
         val message = state.error ?: state.info ?: return@LaunchedEffect
@@ -175,12 +184,7 @@ fun AppRoot(vm: AppViewModel) {
                 }
                 state.batch?.let { batch ->
                     BatchBanner(
-                        total = batch.total,
-                        done = batch.done,
-                        sent = batch.sent,
-                        failed = batch.failed,
-                        skipped = batch.skipped,
-                        running = batch.running,
+                        batch = batch,
                         onCancel = vm::cancelBatch,
                         onClose = vm::clearBatch,
                     )
@@ -205,6 +209,7 @@ fun AppRoot(vm: AppViewModel) {
                             hasMore = state.jobsNextOffset != null,
                             onLoadMore = vm::loadMoreJobs,
                             appliedIds = appliedIds,
+                            selectedFilters = state.jobFilterSelection,
                             onDismiss = vm::dismissMessage,
                         )
                         is Route.JobDetail -> JobDetailScreen(
@@ -212,6 +217,8 @@ fun AppRoot(vm: AppViewModel) {
                             busy = state.busy,
                             error = state.error,
                             applied = route.job.id in appliedIds,
+                            llmConfigured = state.llmConfigured,
+                            smtpCleartext = state.smtpSecurity == de.pierelucas.openjobnet.session.SmtpSecurity.None,
                             onSeen = { vm.markSeen(route.job) },
                             onApply = { vm.startFromJob(route.job, DraftKind.Application, true) },
                             onDraft = { vm.startFromJob(route.job, DraftKind.Application, false) },
@@ -229,12 +236,19 @@ fun AppRoot(vm: AppViewModel) {
                             letters = state.letters,
                             jobs = state.jobs,
                             busy = state.busy,
+                            jobsTotal = state.jobsTotal,
                             batchRunning = state.batch?.running == true,
+                            sendGapSeconds = state.sendGapSeconds,
+                            sendMaxPerRun = state.sendMaxPerRun,
+                            testMode = state.demo,
+                            llmConfigured = state.llmConfigured,
+                            smtpCleartext = state.smtpSecurity == de.pierelucas.openjobnet.session.SmtpSecurity.None,
                             error = state.error,
                             onOpen = { vm.navigate(Route.DraftDetail(it.id)) },
                             onDelete = vm::deleteDrafts,
                             onExport = { ids, uri, zip -> vm.export(ids, uri, zip) },
-                            onApplyAll = vm::applyToAll,
+                            onGenerateAll = vm::generateForAll,
+                            onSend = vm::sendSelected,
                             onRefresh = vm::loadJobs,
                             onDismiss = vm::dismissMessage,
                         )
@@ -250,6 +264,8 @@ fun AppRoot(vm: AppViewModel) {
                                     error = state.error,
                                     profileReady = state.profile.name.isNotBlank(),
                                     smtpReady = state.smtpConfigured,
+                                    llmConfigured = state.llmConfigured,
+                                    smtpCleartext = state.smtpSecurity == de.pierelucas.openjobnet.session.SmtpSecurity.None,
                                     onRecipient = vm::editRecipient,
                                     onSubject = vm::editSubject,
                                     onLetter = vm::editLetter,
@@ -458,6 +474,8 @@ fun AppRoot(vm: AppViewModel) {
                             language = state.language,
                             notificationSound = state.notificationSound,
                             notificationVibration = state.notificationVibration,
+                            initialSendGapSeconds = state.sendGapSeconds,
+                            initialSendMaxPerRun = state.sendMaxPerRun,
                             initialSmtpHost = state.smtpHost,
                             initialSmtpPort = state.smtpPort,
                             initialSmtpSecurity = state.smtpSecurity,
@@ -475,6 +493,7 @@ fun AppRoot(vm: AppViewModel) {
                             onLanguage = vm::setLanguage,
                             onSound = vm::setNotificationSound,
                             onVibration = vm::setNotificationVibration,
+                            onSendLimits = vm::saveSendLimits,
                             onSmtp = vm::saveSmtp,
                             onTestSmtp = vm::testSmtp,
                         )
@@ -487,15 +506,11 @@ fun AppRoot(vm: AppViewModel) {
 
 @Composable
 private fun BatchBanner(
-    total: Int,
-    done: Int,
-    sent: Int,
-    failed: Int,
-    skipped: Int,
-    running: Boolean,
+    batch: BatchState,
     onCancel: () -> Unit,
     onClose: () -> Unit,
 ) {
+    val generating = batch.mode == BatchMode.Generate
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -505,28 +520,53 @@ private fun BatchBanner(
     ) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
+                val title = when {
+                    batch.mode == BatchMode.LoadJobs && batch.running -> "Lade Stellen: ${batch.done} / ${batch.total}"
+                    batch.mode == BatchMode.LoadJobs && batch.cancelled -> "Laden abgebrochen: ${batch.done} / ${batch.total}"
+                    batch.mode == BatchMode.LoadJobs -> "Laden beendet: ${batch.done} / ${batch.total}"
+                    generating && batch.running -> "Generiere Entwürfe: ${batch.done} / ${batch.total}"
+                    generating && batch.cancelled -> "Generieren abgebrochen: ${batch.done} / ${batch.total}"
+                    generating -> "Generieren beendet: ${batch.done} / ${batch.total}"
+                    batch.running && batch.simulated -> "Testlauf Sammelversand: ${batch.done} / ${batch.total}"
+                    batch.running -> "Sammelversand: ${batch.done} / ${batch.total}"
+                    batch.cancelled -> "Sammelversand abgebrochen: ${batch.done} / ${batch.total}"
+                    else -> "Sammelversand beendet: ${batch.done} / ${batch.total}"
+                }
                 Text(
-                    if (running) "Sammellauf: $done / $total" else "Sammellauf beendet: $done / $total",
+                    title,
                     fontWeight = FontWeight.SemiBold,
                     style = MaterialTheme.typography.bodyMedium,
                 )
+                val detail = when {
+                    batch.mode == BatchMode.LoadJobs -> "Nur lesende Anfragen, mit kurzer Pause zwischen den Seiten"
+                    generating -> "${batch.sent} erstellt · ${batch.failed} Fehler · ${batch.held} nur Vorlagentext · ${batch.skipped} übersprungen"
+                    else -> (if (batch.simulated) "${batch.sent} simuliert" else "${batch.sent} gesendet") +
+                        " · ${batch.failed} Fehler · ${batch.skipped} übersprungen" +
+                        if (batch.deferred > 0) " · ${batch.deferred} bleiben Entwurf" else ""
+                }
                 Text(
-                    "$sent gesendet · $failed Fehler · $skipped übersprungen",
+                    detail,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (batch.running && batch.mode == BatchMode.Send) {
+                    Text(
+                        if (batch.waitSeconds > 0) "Nächste Mail in ${batch.waitSeconds} s" else "Sendet …",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 LinearProgressIndicator(
-                    progress = { if (total == 0) 0f else done.toFloat() / total },
+                    progress = { if (batch.total == 0) 0f else batch.done.toFloat() / batch.total },
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 6.dp),
                 )
             }
-            if (running) {
-                Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(8.dp))
+            if (batch.running) {
                 TextButton(onClick = onCancel) { Text("Abbrechen") }
             } else {
-                Spacer(Modifier.width(8.dp))
                 TextButton(onClick = onClose) { Text("Schließen") }
             }
         }

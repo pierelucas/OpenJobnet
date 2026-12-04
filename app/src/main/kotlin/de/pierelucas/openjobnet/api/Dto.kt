@@ -50,13 +50,20 @@ data class JobModel(
     val active: Boolean = true,
     val raw: JsonObject? = null,
 ) {
-    val applyEmail: String?
-        get() = contact?.email?.takeIf { it.contains('@') }
+    /** The address the app sends to. Same rule everywhere, see [de.pierelucas.openjobnet.letter.EmailFinder.forJob]. */
+    val applyEmail: String? by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        de.pierelucas.openjobnet.letter.EmailFinder.forJob(contact?.email, raw)
+    }
 
     /** Ad URL as the original app loads it: relative links live on applicant.jobnews.info. */
     val adUrl: String?
         get() = jobLink?.let { link ->
-            if (link.startsWith("https")) link else "https://applicant.jobnews.info" + link
+            when {
+                // Absolute links stay as they are (http is upgraded: the app is https-only).
+                // The old check only matched "https" and glued "http://" onto the Jobnet host.
+                link.startsWith("https://") || link.startsWith("http://") -> upgradeToHttps(link)
+                else -> "https://applicant.jobnews.info/" + link.trimStart('/')
+            }
         }
 }
 

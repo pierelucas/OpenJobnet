@@ -33,7 +33,9 @@ data class LlmConfig(
             (apiKey.isNotBlank() || !requiresKey)
 
     private val requiresKey: Boolean
-        get() = LlmProviders.byBaseUrl(baseUrl)?.requiresKey ?: true
+        // An address that is not a known provider is a "custom endpoint": no key is demanded.
+        // A missing or wrong key then shows up as an LLM failure instead of silently using the template.
+        get() = LlmProviders.byBaseUrl(baseUrl)?.requiresKey ?: false
 }
 
 data class GeneratedLetter(
@@ -41,10 +43,14 @@ data class GeneratedLetter(
     val mail: String,
     val usedLlm: Boolean,
     val warning: String? = null,
+    /** LLM was configured and failed (network, HTTP error, bad URL). Not set when no LLM is configured. */
+    val llmFailed: Boolean = false,
 )
 
 class LetterGenerator(
     private val http: OkHttpClient = defaultClient,
+    /** Always true in the app. Only unit tests that talk to a local MockWebServer switch it off. */
+    private val httpsOnly: Boolean = true,
 ) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
@@ -58,13 +64,18 @@ class LetterGenerator(
         if (!config.configured) {
             return@withContext fallback(profile, job, style, "LLM nicht konfiguriert — Vorlage verwendet.")
         }
+        (if (httpsOnly) LlmProviders.validateBaseUrl(config.baseUrl) else null)?.let { problem ->
+            return@withContext fallback(profile, job, style, "$problem — Vorlage verwendet.", llmFailed = true)
+        }
         runCatching { call(config, profile, job, style, instruction) }
             .getOrElse { error ->
+                if (error is kotlinx.coroutines.CancellationException) throw error
                 fallback(
                     profile,
                     job,
                     style,
                     "LLM nicht erreichbar (${error.message?.take(120)}) — Vorlage verwendet.",
+                    llmFailed = true,
                 )
             }
     }
@@ -110,7 +121,7 @@ class LetterGenerator(
             appendLine(
                 "Regeln: Anschreiben höchstens 350 Wörter, E-Mail höchstens 120 Wörter. " +
                     "Bezug auf die Stelle und das Unternehmen. Keine Gehaltsangabe, keine erfundenen Stationen. " +
-                    "Im Mailtext auf Anhang (Anschreiben und Lebenslauf) hinweisen. Grußformel mit Namen.",
+                    "Im Mailtext auf die angehängten Bewerbungsunterlagen hinweisen. Grußformel mit Namen.",
             )
         }
 
@@ -229,11 +240,13 @@ class LetterGenerator(
                 },
             )
         }
-        val endpoint = "$base/v1beta/models/${config.model}:generateContent" +
-            if (config.apiKey.isNotBlank()) "?key=${config.apiKey}" else ""
+        // Key in a header, not in the query: URLs end up in error texts and proxy logs.
+        val model = config.model.removePrefix("models/")
+        val endpoint = "$base/v1beta/models/$model:generateContent"
         val request = Request.Builder()
             .url(endpoint)
             .post(payload.toString().toRequestBody(JSON))
+            .apply { if (config.apiKey.isNotBlank()) header("x-goog-api-key", config.apiKey) }
             .build()
         http.newCall(request).execute().use { response ->
             val body = response.body.string()
@@ -301,11 +314,13 @@ class LetterGenerator(
         job: JobSnapshot,
         style: WritingStyle,
         warning: String,
+        llmFailed: Boolean = false,
     ): GeneratedLetter = GeneratedLetter(
         letter = fallbackLetter(profile, job, style),
         mail = defaultMail(profile, job),
         usedLlm = false,
         warning = warning,
+        llmFailed = llmFailed,
     )
 
     private fun fallbackLetter(name: String) = buildString {
@@ -330,7 +345,8 @@ class LetterGenerator(
             .orEmpty()
         val intro = when (style) {
             WritingStyle.Short ->
-                "Ich bewerbe mich um die Stelle als $title bei $company und freue mich auf ein Gespräch."
+                // Nach der Anrede mit Komma beginnt der Brieftext klein (DIN 5008).
+                "ich bewerbe mich um die Stelle als $title bei $company und freue mich auf ein Gespräch."
             WritingStyle.Formal ->
                 "hiermit erlaube ich mir, mich um die ausgeschriebene Stelle als $title bei $company zu bewerben. " +
                     "Die beschriebenen Aufgaben entsprechen meinem beruflichen Profil; meine Erfahrungen und meine " +
@@ -339,7 +355,7 @@ class LetterGenerator(
                 "die Ausschreibung als $title bei $company hat mich direkt angesprochen. " +
                     "Ich bringe die passende Erfahrung mit und arbeite besonders gerne mit Menschen zusammen.$profileLine"
             WritingStyle.Standard ->
-                "Mit großem Interesse habe ich Ihre Ausschreibung als $title bei $company gelesen. " +
+                "mit großem Interesse habe ich Ihre Ausschreibung als $title bei $company gelesen. " +
                     "Die beschriebenen Aufgaben passen zu meinem beruflichen Hintergrund, und ich möchte mich mit meinen " +
                     "Erfahrungen und meiner sorgfältigen Arbeitsweise einbringen.$profileLine"
         }
@@ -375,7 +391,8 @@ class LetterGenerator(
             appendLine()
             appendLine(
                 "anbei sende ich Ihnen meine Bewerbung als $title bei $company. " +
-                    "Das Anschreiben und meinen Lebenslauf finden Sie im Anhang.",
+                    // Ein Lebenslauf ist nicht immer angehängt; nichts behaupten, was fehlen kann.
+                    "Meine Bewerbungsunterlagen finden Sie im Anhang.",
             )
             appendLine()
             appendLine("Für Rückfragen stehe ich Ihnen gerne zur Verfügung.")

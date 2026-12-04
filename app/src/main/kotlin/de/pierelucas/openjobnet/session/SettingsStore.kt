@@ -2,6 +2,7 @@ package de.pierelucas.openjobnet.session
 
 import android.content.Context
 import androidx.core.content.edit
+import de.pierelucas.openjobnet.local.SendLimits
 
 enum class ThemeMode { System, Light, Dark }
 
@@ -122,6 +123,16 @@ class SettingsStore(context: Context) {
         get() = prefs.getInt(KEY_SMTP_PORT, 587)
         set(value) = prefs.edit { putInt(KEY_SMTP_PORT, value) }
 
+    /** Seconds between two mails of a batch send. Invalid stored values fall back to the default. */
+    var sendGapSeconds: Int
+        get() = SendLimits.gapOrDefault(prefs.getInt(KEY_SEND_GAP, SendLimits.DEFAULT_GAP_SECONDS))
+        set(value) = prefs.edit { putInt(KEY_SEND_GAP, SendLimits.gapOrDefault(value)) }
+
+    /** Maximum number of mails per batch run. */
+    var sendMaxPerRun: Int
+        get() = SendLimits.maxOrDefault(prefs.getInt(KEY_SEND_MAX, SendLimits.DEFAULT_MAX_PER_RUN))
+        set(value) = prefs.edit { putInt(KEY_SEND_MAX, SendLimits.maxOrDefault(value)) }
+
     var smtpSecurity: SmtpSecurity
         get() = runCatching { SmtpSecurity.valueOf(prefs.getString(KEY_SMTP_SEC, null) ?: "") }
             .getOrDefault(SmtpSecurity.StartTls)
@@ -176,6 +187,8 @@ class SettingsStore(context: Context) {
         private const val KEY_VIBRATION = "notification_vibration"
         private const val KEY_SMTP_HOST = "smtp_host"
         private const val KEY_SMTP_PORT = "smtp_port"
+        private const val KEY_SEND_GAP = "send_gap_seconds"
+        private const val KEY_SEND_MAX = "send_max_per_run"
         private const val KEY_SMTP_SEC = "smtp_security"
         private const val KEY_SMTP_USER = "smtp_user"
         private const val KEY_FROM_NAME = "from_name"

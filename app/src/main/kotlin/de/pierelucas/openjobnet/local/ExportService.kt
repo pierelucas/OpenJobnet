@@ -44,6 +44,7 @@ object ExportService {
         drafts: List<CoverDraft>,
         profile: ApplicantProfile,
         template: LetterTemplate,
+        attachmentNames: (CoverDraft) -> List<String> = { emptyList() },
     ) {
         ZipOutputStream(out.buffered()).use { zip ->
             val names = mutableSetOf<String>()
@@ -55,7 +56,8 @@ object ExportService {
                     suffix += 1
                 }
                 zip.putNextEntry(ZipEntry("$name.pdf"))
-                zip.write(pdfBytes(profile, draft, template))
+                // Same "Anlagen" block as the single PDF export and the sent mail.
+                zip.write(pdfBytes(profile, draft, template, attachmentNames(draft)))
                 zip.closeEntry()
 
                 zip.putNextEntry(ZipEntry("$name.txt"))
@@ -101,7 +103,9 @@ object ExportService {
     }
 
     private fun cell(value: String): String {
-        val clean = value.replace('\n', ' ').replace('\r', ' ')
+        var clean = value.replace('\n', ' ').replace('\r', ' ')
+        // Job data comes from third parties. A leading =, +, -, @ would run as a formula in Excel.
+        if (clean.isNotEmpty() && clean.first() in "=+-@\t") clean = "'" + clean
         return if (clean.contains(';') || clean.contains('"')) {
             "\"" + clean.replace("\"", "\"\"") + "\""
         } else {
