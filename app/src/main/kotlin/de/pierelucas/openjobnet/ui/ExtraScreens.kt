@@ -23,6 +23,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import de.pierelucas.openjobnet.api.isJobnetUrl
 import de.pierelucas.openjobnet.api.plainText
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
@@ -73,7 +75,12 @@ fun WebContentScreen(
                             val state = view.tag as? AdLoad ?: return@evaluateJavascript
                             if (next.startsWith("http") && state.promoted != next) {
                                 view.tag = state.copy(promoted = next)
-                                view.loadUrl(next)
+                                // The wrapper may hand off to a third-party ad. Never forward the bearer.
+                                if (headers.isNotEmpty() && isJobnetUrl(next)) {
+                                    view.loadUrl(next, headers)
+                                } else {
+                                    view.loadUrl(next)
+                                }
                             }
                         }
                     }
@@ -143,6 +150,7 @@ fun PrivacyScreen(
     title: String = "Datenschutz",
     emptyTitle: String = "Datenschutz lädt",
     emptyBody: String = "Der Text kommt von Jobnet.",
+    imprint: String? = null,
     onDismiss: () -> Unit,
 ) {
     Column(
@@ -155,7 +163,7 @@ fun PrivacyScreen(
             MessageBanner(error, isError = true, onDismiss = onDismiss)
             Spacer(Modifier.height(8.dp))
         }
-        if (text == null) {
+        if (text == null && imprint == null) {
             EmptyState(
                 Icons.Default.Lock,
                 emptyTitle,
@@ -163,18 +171,36 @@ fun PrivacyScreen(
             )
             return
         }
-        Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(10.dp))
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        ) {
-            Text(
-                plainText(text),
-                Modifier.padding(14.dp),
-                style = MaterialTheme.typography.bodySmall,
-            )
+        if (text != null) {
+            Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(10.dp))
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            ) {
+                Text(
+                    plainText(text),
+                    Modifier.padding(14.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+        if (imprint != null) {
+            Spacer(Modifier.height(18.dp))
+            Text("Impressum", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(10.dp))
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            ) {
+                Text(
+                    plainText(imprint).ifBlank { "Jobnet hat für dieses Konto keinen Impressumstext geliefert." },
+                    Modifier.padding(14.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
         }
         Spacer(Modifier.height(24.dp))
     }
@@ -184,13 +210,18 @@ fun PrivacyScreen(
 fun ComposeMessageScreen(
     busy: Boolean,
     error: String?,
+    initialSubject: String = "",
+    initialBody: String = "",
+    initialEmail: String = "",
+    editingDraft: Boolean = false,
     onSend: (String, String, Int, String) -> Unit,
+    onSaveDraft: (String, String, Int, String) -> Unit = { _, _, _, _ -> },
     onDismiss: () -> Unit,
 ) {
-    var subject by remember { mutableStateOf("") }
-    var body by remember { mutableStateOf("") }
-    var emailMode by remember { mutableStateOf(false) }
-    var email by remember { mutableStateOf("") }
+    var subject by remember(initialSubject) { mutableStateOf(initialSubject) }
+    var body by remember(initialBody) { mutableStateOf(initialBody) }
+    var emailMode by remember(initialEmail) { mutableStateOf(initialEmail.isNotBlank()) }
+    var email by remember(initialEmail) { mutableStateOf(initialEmail) }
 
     Column(
         Modifier
@@ -198,7 +229,7 @@ fun ComposeMessageScreen(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp),
     ) {
-        SectionHeader("Neue Nachricht")
+        SectionHeader(if (editingDraft) "Entwurf bearbeiten" else "Neue Nachricht")
         if (error != null) {
             MessageBanner(error, isError = true, onDismiss = onDismiss)
             Spacer(Modifier.height(8.dp))
@@ -247,6 +278,12 @@ fun ComposeMessageScreen(
             enabled = !busy && body.isNotBlank() && (!emailMode || email.contains('@')),
             modifier = Modifier.fillMaxWidth(),
         ) { Text("Senden") }
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(
+            onClick = { onSaveDraft(subject, body, if (emailMode) 6 else 3, email) },
+            enabled = !busy && (subject.isNotBlank() || body.isNotBlank()),
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Entwurf speichern") }
         Spacer(Modifier.height(24.dp))
     }
 }

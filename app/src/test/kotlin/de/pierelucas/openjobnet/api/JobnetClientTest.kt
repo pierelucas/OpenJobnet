@@ -72,6 +72,7 @@ class JobnetClientTest {
 
         val recorded = server.takeRequest()
         assertEquals("/v1/refresh_token", recorded.url.encodedPath)
+        assertEquals("PUT", recorded.method)
         assertEquals("""{"token":"old","type":""}""", recorded.body?.utf8().orEmpty())
     }
 

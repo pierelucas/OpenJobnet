@@ -42,14 +42,10 @@ fun MoreScreen(
     documentCount: Int,
     onResume: () -> Unit,
     onQuestionnaire: () -> Unit,
-    onApplications: () -> Unit,
     onDocuments: () -> Unit,
-    onNotepad: () -> Unit,
-    onMessages: () -> Unit,
+    onChat: () -> Unit = {},
     onAccount: () -> Unit,
-    onSettings: () -> Unit,
-    onPrivacy: () -> Unit,
-    onImprint: () -> Unit,
+    onLegal: () -> Unit,
     onRefresh: () -> Unit,
     onChangePassword: (String, String, String) -> Unit,
     onDeleteAccount: () -> Unit,
@@ -98,25 +94,17 @@ fun MoreScreen(
         }
 
         Spacer(Modifier.height(14.dp))
-        ActionRow("Profil und Lebenslauf", "Daten, Wünsche und Verfügbarkeit bei Jobnet pflegen", onResume)
+        ActionRow("Profil", "Daten, Wünsche und Verfügbarkeit bei Jobnet", onResume)
         Spacer(Modifier.height(8.dp))
-        ActionRow("Fragebogen", "Angaben für die Vermittlung beantworten", onQuestionnaire)
+        ActionRow("Fragebogen", "Angaben für die Vermittlung", onQuestionnaire)
         Spacer(Modifier.height(8.dp))
-        ActionRow("Bewerbungen", "Entwürfe und gesendete Bewerbungen", onApplications)
+        ActionRow("Dokumente", "Anhänge für Bewerbungen", onDocuments)
         Spacer(Modifier.height(8.dp))
-        ActionRow("Dokumente", "Lebenslauf und Anhänge", onDocuments)
-        Spacer(Modifier.height(8.dp))
-        ActionRow("Notizblock", "Gemerkte Stellen", onNotepad)
-        Spacer(Modifier.height(8.dp))
-        ActionRow("Nachrichten", "Nachrichten der Beratung", onMessages)
+        ActionRow("Berater-Chat", "Direktnachrichten an die Beratung", onChat)
         Spacer(Modifier.height(8.dp))
         ActionRow("Konto", "Verbindung und lokale Daten", onAccount)
         Spacer(Modifier.height(8.dp))
-        ActionRow("Einstellungen", "KI, Versand, Darstellung, Sprache", onSettings)
-        Spacer(Modifier.height(8.dp))
-        ActionRow("Datenschutz", "Datenschutzerklärung von Jobnet", onPrivacy)
-        Spacer(Modifier.height(8.dp))
-        ActionRow("Impressum", "Anbieterangaben von Jobnet", onImprint)
+        ActionRow("Datenschutz und Impressum", "Texte von Jobnet", onLegal)
 
         Spacer(Modifier.height(18.dp))
         Text("Sicherheit", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)

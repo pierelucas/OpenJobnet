@@ -56,10 +56,11 @@ class JobnetClient(
 
     suspend fun refresh(refreshToken: String): LoginResponse = withContext(Dispatchers.IO) {
         val body = json.encodeToString(RefreshRequest.serializer(), RefreshRequest(refreshToken))
+        // The live endpoint answers POST with 405; the original APK uses PUT.
         val result = execute(
             Request.Builder()
                 .url(baseUrl + "refresh_token")
-                .post(body.toRequestBody(JSON))
+                .put(body.toRequestBody(JSON))
                 .build(),
         )
         if (result.code != 200) throw JobnetException("Sitzung abgelaufen (${result.code})", result.code)
@@ -351,6 +352,23 @@ class JobnetClient(
         }
     }
 
+    /**
+     * New draft: POST message/draft. Existing draft: PUT message/draft/{id}.
+     * MessageWrite.I passes true only for an open draft, and that flag selects PUT.
+     */
+    suspend fun saveMessageDraft(token: String, payload: JsonObject, id: Int? = null) {
+        withContext(Dispatchers.IO) {
+            val result = if (id == null) {
+                post("message/draft", token, payload)
+            } else {
+                put("message/draft/$id", token, payload)
+            }
+            if (result.code !in 200..299) {
+                throw JobnetException("Entwurf nicht gespeichert (${result.code})", result.code)
+            }
+        }
+    }
+
     // ---- User / account ----
 
     suspend fun userInfo(token: String): UserSummary = withContext(Dispatchers.IO) {
@@ -516,6 +534,8 @@ class JobnetClient(
             .header("Authorization", "Bearer $token")
             .build(),
     )
+
+    internal fun httpClient(): OkHttpClient = http
 
     private fun put(
         path: String,

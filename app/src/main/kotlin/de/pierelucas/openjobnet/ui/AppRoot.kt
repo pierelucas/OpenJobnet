@@ -216,13 +216,13 @@ fun AppRoot(vm: AppViewModel) {
                             onApply = { vm.startFromJob(route.job, DraftKind.Application, true) },
                             onDraft = { vm.startFromJob(route.job, DraftKind.Application, false) },
                             onLetter = { vm.startFromJob(route.job, DraftKind.Letter, false) },
-                            onOpenAd = { route.job.adUrl?.let { vm.navigate(Route.JobAd(it)) } },
+                            onOpenAd = { route.job.adUrl?.let(vm::openJobAd) },
                             onAddToNotepad = { vm.addToNotepad(route.job) },
                             onDismiss = vm::dismissMessage,
                         )
                         is Route.JobAd -> WebContentScreen(
                             url = route.url,
-                            headers = vm.jobAdHeaders(),
+                            headers = vm.jobAdHeaders(route.url),
                         )
                         Route.Applications -> ApplicationsScreen(
                             applications = state.applications,
@@ -308,9 +308,6 @@ fun AppRoot(vm: AppViewModel) {
                             draftCount = state.applications.size,
                             sentCount = state.applications.count { it.isSent },
                             onRefresh = vm::loadAccount,
-                            onSettings = { vm.navigate(Route.Settings) },
-                            onNotepad = { vm.navigate(Route.Notepad) },
-                            onMessages = { vm.navigate(Route.Messages) },
                             onLogout = vm::logout,
                             onDismiss = vm::dismissMessage,
                         )
@@ -323,14 +320,10 @@ fun AppRoot(vm: AppViewModel) {
                             documentCount = state.documents.size,
                             onResume = { vm.navigate(Route.Resume) },
                             onQuestionnaire = { vm.navigate(Route.Questionnaire) },
-                            onApplications = { vm.navigate(Route.Applications) },
                             onDocuments = { vm.navigate(Route.Documents) },
-                            onNotepad = { vm.navigate(Route.Notepad) },
-                            onMessages = { vm.navigate(Route.Messages) },
+                            onChat = { vm.navigate(Route.Chat) },
                             onAccount = { vm.navigate(Route.Account) },
-                            onSettings = { vm.navigate(Route.Settings) },
-                            onPrivacy = { vm.navigate(Route.Privacy) },
-                            onImprint = { vm.navigate(Route.Imprint) },
+                            onLegal = { vm.navigate(Route.Privacy) },
                             onRefresh = vm::loadCounts,
                             onChangePassword = vm::changePassword,
                             onDeleteAccount = vm::deleteAccount,
@@ -358,15 +351,9 @@ fun AppRoot(vm: AppViewModel) {
                         )
                         Route.Privacy -> PrivacyScreen(
                             text = state.privacyText,
+                            imprint = vm.imprintText(),
                             error = state.error,
-                            onDismiss = vm::dismissMessage,
-                        )
-                        Route.Imprint -> PrivacyScreen(
-                            text = vm.imprintText(),
-                            error = state.error,
-                            title = "Impressum",
-                            emptyTitle = "Kein Impressum",
-                            emptyBody = "Jobnet hat für dieses Konto keinen Impressumstext geliefert.",
+                            title = "Datenschutz",
                             onDismiss = vm::dismissMessage,
                         )
                         Route.Notepad -> NotepadScreen(
@@ -400,15 +387,20 @@ fun AppRoot(vm: AppViewModel) {
                             onRefresh = vm::loadMessages,
                             onType = vm::setMessageType,
                             onOpen = { vm.navigate(Route.MessageDetail(it.id)) },
-                            onCompose = { vm.navigate(Route.MessageCompose) },
+                            onCompose = { vm.navigate(Route.MessageCompose()) },
                             onDismiss = vm::dismissMessage,
                         )
-                        Route.MessageCompose -> ComposeMessageScreen(
+                        is Route.MessageCompose -> ComposeMessageScreen(
                             busy = state.busy,
                             error = state.error,
+                            initialSubject = state.composeSubject,
+                            initialBody = state.composeBody,
+                            initialEmail = state.composeEmail,
+                            editingDraft = route.draftId != null,
                             onSend = { subject, body, type, email ->
                                 vm.composeMessage(subject, body, type, email)
                             },
+                            onSaveDraft = vm::saveMessageDraft,
                             onDismiss = vm::dismissMessage,
                         )
                         is Route.MessageDetail -> MessageDetailScreen(
@@ -416,7 +408,39 @@ fun AppRoot(vm: AppViewModel) {
                             type = state.messageType,
                             error = state.error,
                             onDelete = { vm.deleteMessage(route.id) },
+                            onEdit = if (state.messageType == 2) {
+                                { vm.navigate(Route.MessageCompose(route.id)) }
+                            } else {
+                                null
+                            },
                             onDismiss = vm::dismissMessage,
+                        )
+                        Route.Chat -> ChatListScreen(
+                            contacts = state.chatContacts,
+                            connected = state.chatConnected,
+                            busy = state.busy,
+                            error = state.error,
+                            onRefresh = vm::refreshChat,
+                            onOpen = { vm.navigate(Route.ChatThread(it.id)) },
+                            onDismiss = vm::dismissMessage,
+                        )
+                        is Route.ChatThread -> ChatThreadScreen(
+                            contact = state.chatContacts.firstOrNull { it.id == route.id },
+                            lines = state.chatLines.filter { it.belongsTo(route.id) },
+                            selfId = state.chatSelfId,
+                            error = state.error,
+                            onSend = vm::sendChat,
+                            onCall = vm::startCall,
+                            onOpenLink = vm::openJobAd,
+                            onLoadImage = { url -> vm.loadChatImage(url) },
+                            onDismiss = vm::dismissMessage,
+                        )
+                        is Route.Call -> CallScreen(
+                            name = route.name,
+                            photo = route.photo,
+                            link = route.link,
+                            onAccept = vm::acceptCall,
+                            onDecline = vm::declineCall,
                         )
                         Route.Settings -> SettingsScreen(
                             themeMode = state.themeMode,
@@ -523,12 +547,14 @@ private fun routeTitle(route: Route): String = when (route) {
     is Route.NotepadDetail -> "Notiz"
     Route.Messages -> "Nachrichten"
     is Route.MessageDetail -> "Nachricht"
-    Route.MessageCompose -> "Neue Nachricht"
+    is Route.MessageCompose -> if (route.draftId == null) "Neue Nachricht" else "Entwurf"
+    Route.Chat -> "Berater-Chat"
+    is Route.ChatThread -> "Chat"
+    is Route.Call -> "Videoanruf"
     Route.Account -> "Konto"
     Route.More -> "Mehr"
     Route.Resume -> "Profil und Lebenslauf"
     Route.Questionnaire -> "Fragebogen"
-    Route.Privacy -> "Datenschutz"
-    Route.Imprint -> "Impressum"
+    Route.Privacy -> "Datenschutz und Impressum"
     Route.Settings -> "Einstellungen"
 }

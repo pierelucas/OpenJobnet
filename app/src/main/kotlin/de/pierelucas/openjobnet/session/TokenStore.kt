@@ -38,7 +38,8 @@ class TokenStore(context: Context) {
     }
 
     fun save(access: String, refresh: String, expiresInSeconds: Long) {
-        val expires = System.currentTimeMillis() + expiresInSeconds.coerceAtLeast(0) * 1000
+        // 0 means the server sent no lifetime. Do not treat that as already expired.
+        val expires = if (expiresInSeconds <= 0) 0L else System.currentTimeMillis() + expiresInSeconds * 1000
         prefs.edit {
             putString(KEY_ACCESS, access)
             putString(KEY_REFRESH, refresh)

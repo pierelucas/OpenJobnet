@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -28,9 +27,6 @@ fun AccountScreen(
     draftCount: Int,
     sentCount: Int,
     onRefresh: () -> Unit,
-    onSettings: () -> Unit,
-    onNotepad: () -> Unit,
-    onMessages: () -> Unit,
     onLogout: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -76,13 +72,6 @@ fun AccountScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = onNotepad, modifier = Modifier.weight(1f)) { Text("Notizen") }
-                    OutlinedButton(onClick = onMessages, modifier = Modifier.weight(1f)) { Text("Nachrichten") }
-                }
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton(onClick = onSettings) { Text("Einstellungen") }
             }
         }
         Spacer(Modifier.height(16.dp))

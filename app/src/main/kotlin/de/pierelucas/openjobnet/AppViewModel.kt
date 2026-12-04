@@ -14,6 +14,7 @@ import de.pierelucas.openjobnet.api.JobnetException
 import de.pierelucas.openjobnet.api.RawRow
 import de.pierelucas.openjobnet.api.UserCounts
 import de.pierelucas.openjobnet.api.UserSummary
+import de.pierelucas.openjobnet.api.isJobnetUrl
 import de.pierelucas.openjobnet.api.textOrNull
 import de.pierelucas.openjobnet.letter.DinLetter
 import de.pierelucas.openjobnet.letter.EmailFinder
@@ -68,6 +69,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -76,6 +78,12 @@ import java.io.File
 import java.util.UUID
 
 enum class AuthState { SignedOut, SignedIn, Expired }
+
+private sealed interface RefreshResult {
+    data class Ok(val token: String) : RefreshResult
+    data object Rejected : RefreshResult
+    data object Unavailable : RefreshResult
+}
 
 sealed interface Route {
     data object Jobs : Route
@@ -91,13 +99,15 @@ sealed interface Route {
     data class NotepadDetail(val id: Int) : Route
     data object Messages : Route
     data class MessageDetail(val id: Int) : Route
-    data object MessageCompose : Route
+    data class MessageCompose(val draftId: Int? = null) : Route
+    data object Chat : Route
+    data class ChatThread(val id: Int) : Route
+    data class Call(val link: String, val name: String = "", val photo: String = "") : Route
     data object Account : Route
     data object More : Route
     data object Resume : Route
     data object Questionnaire : Route
     data object Privacy : Route
-    data object Imprint : Route
     data object Settings : Route
 }
 
@@ -179,6 +189,13 @@ data class UiState(
     val notificationSound: Boolean = true,
     val notificationVibration: Boolean = true,
     val demo: Boolean = false,
+    val chatContacts: List<de.pierelucas.openjobnet.chat.ChatContact> = emptyList(),
+    val chatLines: List<de.pierelucas.openjobnet.chat.ChatLine> = emptyList(),
+    val chatConnected: Boolean = false,
+    val chatSelfId: Int = 0,
+    val composeSubject: String = "",
+    val composeBody: String = "",
+    val composeEmail: String = "",
 ) {
     val visibleJobs: List<JobModel>
         get() = if (jobQuery.isBlank()) jobs else jobs.filter { job ->
@@ -207,6 +224,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val llmCatalog = LlmCatalog()
     private val smtp = SmtpSender()
     private val draftMutex = Mutex()
+    private val refreshMutex = Mutex()
+    private val chatSocket = de.pierelucas.openjobnet.chat.ChatSocket(client.httpClient())
+    private var chatAccepted = false
+    private var chatRefreshTried = false
+    private var chatEpoch = 0
+    private val readSent = mutableSetOf<Int>()
+    private var jobAdToken: String? = null
     private var batchJob: Job? = null
     private val demoMode = BuildConfig.DEBUG && File(application.filesDir, "demo.flag").exists()
 
@@ -238,10 +262,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch {
+            val drafts = draftStore.load()
+            val documents = documentStore.load(settings.legacyActiveCvId)
             _state.update {
                 it.copy(
-                    drafts = draftStore.load(),
-                    documents = documentStore.load(settings.legacyActiveCvId),
+                    drafts = drafts,
+                    documents = documents,
                     defaultAttachmentIds = settings.defaultAttachmentIds,
                 )
             }
@@ -264,11 +290,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (!demoMode) {
             val session = store.load()
-            if (session != null && !session.isExpired()) {
+            if (session != null) {
                 _state.update { it.copy(auth = AuthState.SignedIn) }
-                loadJobs()
-            } else if (session != null) {
-                _state.update { it.copy(auth = AuthState.Expired) }
+                viewModelScope.launch { restoreSession(session) }
             }
         }
     }
@@ -316,12 +340,23 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             Route.Privacy -> {
                 push(route)
                 loadPrivacy()
-            }
-            Route.Imprint -> {
-                push(route)
                 if (!demoMode && _state.value.account == null) loadAccount()
             }
-            Route.MessageCompose -> push(route)
+            is Route.MessageCompose -> {
+                // Clear first: opening draft B must not show draft A while B loads.
+                _state.update { it.copy(composeSubject = "", composeBody = "", composeEmail = "") }
+                push(route)
+                route.draftId?.let(::loadComposeDraft)
+            }
+            Route.Chat -> {
+                push(route)
+                openChat()
+            }
+            is Route.ChatThread -> {
+                push(route)
+                openChatThread(route.id)
+            }
+            is Route.Call -> push(route)
             is Route.NotepadDetail -> {
                 push(route)
                 loadNotepadDetail(route.id)
@@ -402,15 +437,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         }
                         return@onSuccess
                     }
+                    closeChat()
+                    jobAdToken = null
                     store.save(access, refresh, response.expiresIn ?: 0L)
+                    val drafts = draftStore.load()
+                    val documents = documentStore.load(settings.legacyActiveCvId)
+                    // Replace, do not copy: the previous account's jobs and chat must not survive.
                     _state.update {
-                        it.copy(
-                            busy = false,
-                            auth = AuthState.SignedIn,
-                            error = null,
-                            drafts = draftStore.load(),
-                            documents = documentStore.load(settings.legacyActiveCvId),
-                            defaultAttachmentIds = settings.defaultAttachmentIds,
+                        sessionState(
+                            AuthState.SignedIn,
+                            drafts = drafts,
+                            documents = documents,
                         )
                     }
                     loadJobs()
@@ -428,31 +465,45 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun logout() {
+        closeChat()
+        jobAdToken = null
         store.clear()
-        _state.update {
-            UiState(
-                auth = AuthState.SignedOut,
-                route = Route.Jobs,
-                themeMode = settings.themeMode,
-                accent = settings.accent,
-                letterTemplate = settings.letterTemplate,
-                profile = settings.profile(),
-                defaultAttachmentIds = settings.defaultAttachmentIds,
-                llmBaseUrl = settings.llmBaseUrl,
-                llmModel = settings.llmModel,
-                llmProvider = settings.llmProvider,
-                language = settings.language,
-                notificationSound = settings.notificationSound,
-                notificationVibration = settings.notificationVibration,
-                smtpHost = settings.smtpHost,
-                smtpPort = settings.smtpPort,
-                smtpSecurity = settings.smtpSecurity,
-                smtpUser = settings.smtpUser,
-                smtpFromName = settings.smtpFromName,
-                smtpFromEmail = settings.smtpFromEmail,
-            )
-        }
+        _state.update { signedOutState() }
     }
+
+    /** Signing out must keep local settings but drop all server-backed data. */
+    private fun signedOutState(info: String? = null): UiState = sessionState(AuthState.SignedOut, info)
+
+    private fun sessionState(
+        auth: AuthState,
+        info: String? = null,
+        drafts: List<CoverDraft> = emptyList(),
+        documents: List<LocalDocument> = emptyList(),
+    ): UiState = UiState(
+        auth = auth,
+        info = info,
+        drafts = drafts,
+        documents = documents,
+        themeMode = settings.themeMode,
+        accent = settings.accent,
+        letterTemplate = settings.letterTemplate,
+        profile = settings.profile(),
+        defaultAttachmentIds = settings.defaultAttachmentIds,
+        llmConfigured = llmConfig().configured,
+        smtpConfigured = smtpConfig().configured,
+        llmBaseUrl = settings.llmBaseUrl,
+        llmModel = settings.llmModel,
+        llmProvider = settings.llmProvider,
+        language = settings.language,
+        notificationSound = settings.notificationSound,
+        notificationVibration = settings.notificationVibration,
+        smtpHost = settings.smtpHost,
+        smtpPort = settings.smtpPort,
+        smtpSecurity = settings.smtpSecurity,
+        smtpUser = settings.smtpUser,
+        smtpFromName = settings.smtpFromName,
+        smtpFromEmail = settings.smtpFromEmail,
+    )
 
     fun dismissMessage() = _state.update { it.copy(error = null, info = null) }
 
@@ -538,9 +589,30 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Header for the in-app job ad WebView; empty when signed out. */
-    fun jobAdHeaders(): Map<String, String> {
-        val token = store.load()?.accessToken ?: return emptyMap()
+    /**
+     * Opens a job ad only after the session is usable, and only adds the bearer for
+     * Jobnet hosts. Sending it to a third-party ad host would leak the access token.
+     */
+    fun openJobAd(url: String) {
+        if (url.isBlank()) return
+        viewModelScope.launch {
+            val session = store.load()
+            if (session != null) {
+                val token = usableToken(session)
+                if (token == null) {
+                    expire()
+                    return@launch
+                }
+                jobAdToken = token
+            }
+            navigate(Route.JobAd(url))
+        }
+    }
+
+    /** Header for the in-app job ad WebView; empty for third-party hosts or signed out. */
+    fun jobAdHeaders(url: String): Map<String, String> {
+        if (!isJobnetUrl(url)) return emptyMap()
+        val token = jobAdToken ?: store.load()?.accessToken ?: return emptyMap()
         return mapOf("Authorization" to "Bearer $token")
     }
 
@@ -619,35 +691,52 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         withSession { token ->
             client.deleteNotepad(token, noteId)
             _state.update { current ->
+                val onDetail = (current.route as? Route.NotepadDetail)?.id == noteId
                 current.copy(
                     notepad = current.notepad.filterNot { it.id == noteId },
-                    route = current.backStack.lastOrNull() ?: Route.Notepad,
-                    backStack = current.backStack.dropLast(1),
+                    notepadDetail = if (current.notepadDetail?.id == noteId) null else current.notepadDetail,
+                    route = if (onDetail) current.backStack.lastOrNull() ?: Route.Notepad else current.route,
+                    backStack = if (onDetail) current.backStack.dropLast(1) else current.backStack,
                     info = "Notiz gelöscht",
                 )
             }
         }
     }
 
-    fun loadNotepadDetail(id: Int) = withSession { token ->
+    fun loadNotepadDetail(id: Int) {
         val row = _state.value.notepad.firstOrNull { it.id == id }
-        val detail = client.notepadDetail(token, id)
-        val docs = client.notepadDocumentation(token, id)
-        _state.update {
-            it.copy(
-                notepadDetail = row?.copy(raw = detail ?: row.raw),
-                notepadDocumentation = formatNoteText(docs).ifBlank { null },
-            )
+        _state.update { it.copy(notepadDetail = row, notepadDocumentation = null) }
+        withSession { token ->
+            val detail = client.notepadDetail(token, id)
+            val docs = client.notepadDocumentation(token, id)
+            _state.update { current ->
+                if ((current.route as? Route.NotepadDetail)?.id != id) return@update current
+                val base = row ?: detail?.let {
+                    RawRow(
+                        id = id,
+                        title = it.textOrNull("position") ?: it.textOrNull("title") ?: "Notiz",
+                        subtitle = "",
+                        body = "",
+                        raw = it,
+                    )
+                }
+                current.copy(
+                    notepadDetail = base?.copy(raw = detail ?: base.raw),
+                    notepadDocumentation = formatNoteText(docs).ifBlank { null },
+                )
+            }
         }
     }
 
     fun archiveNotepad(id: Int) = withSession { token ->
         client.archiveNotepad(token, id)
         _state.update { current ->
+            val onDetail = (current.route as? Route.NotepadDetail)?.id == id
             current.copy(
                 notepad = current.notepad.filterNot { it.id == id },
-                route = current.backStack.lastOrNull() ?: Route.Notepad,
-                backStack = current.backStack.dropLast(1),
+                notepadDetail = if (current.notepadDetail?.id == id) null else current.notepadDetail,
+                route = if (onDetail) current.backStack.lastOrNull() ?: Route.Notepad else current.route,
+                backStack = if (onDetail) current.backStack.dropLast(1) else current.backStack,
                 info = "Notiz archiviert",
             )
         }
@@ -667,21 +756,33 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         loadMessages()
     }
 
-    fun loadMessageDetail(id: Int) = withSession { token ->
+    fun loadMessageDetail(id: Int) {
         val row = _state.value.messages.firstOrNull { it.id == id }
-        val detail = client.messageDetail(token, id, _state.value.messageType) ?: row?.raw
-        _state.update {
-            it.copy(
-                messageDetail = row?.copy(
-                    title = detail?.textOrNull("subject") ?: row.title,
-                    subtitle = listOfNotNull(
-                        detail?.textOrNull("name"),
-                        detail?.textOrNull("date") ?: row.subtitle.takeIf { it.isNotBlank() },
-                    ).joinToString(" · "),
-                    body = detail?.textOrNull("body") ?: row.body,
-                    raw = detail ?: row.raw,
-                ),
-            )
+        // Never keep the previous message visible while the selected one loads.
+        _state.update { it.copy(messageDetail = row) }
+        withSession { token ->
+            val detail = client.messageDetail(token, id, _state.value.messageType) ?: row?.raw
+            _state.update { current ->
+                if ((current.route as? Route.MessageDetail)?.id != id) return@update current
+                val base = row ?: RawRow(
+                    id = id,
+                    title = detail?.textOrNull("subject") ?: "Nachricht",
+                    subtitle = "",
+                    body = "",
+                    raw = detail ?: JsonObject(emptyMap()),
+                )
+                current.copy(
+                    messageDetail = base.copy(
+                        title = detail?.textOrNull("subject") ?: base.title,
+                        subtitle = listOfNotNull(
+                            detail?.textOrNull("name"),
+                            detail?.textOrNull("date") ?: base.subtitle.takeIf { it.isNotBlank() },
+                        ).joinToString(" · "),
+                        body = detail?.textOrNull("body") ?: base.body,
+                        raw = detail ?: base.raw,
+                    ),
+                )
+            }
         }
     }
 
@@ -704,19 +805,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 if (copyByEmail) put("copy_by_email", true)
             }
             client.sendMessage(token, payload)
+            val messages = client.messages(token, _state.value.messageType)
             _state.update { current ->
-                current.copy(
-                    messages = client.messages(token, current.messageType),
-                    route = if (current.route is Route.MessageCompose) {
-                        current.backStack.lastOrNull() ?: Route.Messages
-                    } else {
-                        current.route
-                    },
-                    backStack = if (current.route is Route.MessageCompose) {
-                        current.backStack.dropLast(1)
-                    } else {
-                        current.backStack
-                    },
+                current.leavingCompose().copy(
+                    messages = messages,
                     info = "Nachricht gesendet",
                 )
             }
@@ -729,14 +821,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         withSession { token ->
             client.deleteMessage(token, id, _state.value.messageType)
             _state.update { current ->
+                val onDetail = (current.route as? Route.MessageDetail)?.id == id
                 current.copy(
                     messages = current.messages.filterNot { it.id == id },
-                    route = if (current.route is Route.MessageDetail) {
-                        current.backStack.lastOrNull() ?: Route.Messages
-                    } else {
-                        current.route
-                    },
-                    backStack = current.backStack.dropLast(1),
+                    messageDetail = if (current.messageDetail?.id == id) null else current.messageDetail,
+                    route = if (onDetail) current.backStack.lastOrNull() ?: Route.Messages else current.route,
+                    backStack = if (onDetail) current.backStack.dropLast(1) else current.backStack,
                     info = "Nachricht gelöscht",
                 )
             }
@@ -856,6 +946,254 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun saveMessageDraft(subject: String, body: String, typeReceiver: Int, receiverEmail: String) {
+        val cleanBody = body.trim()
+        val cleanSubject = subject.trim()
+        if (cleanBody.isEmpty() && cleanSubject.isEmpty()) return
+        val draftId = (_state.value.route as? Route.MessageCompose)?.draftId
+        withSession { token ->
+            val payload = buildJsonObject {
+                put("type_receiver", typeReceiver)
+                put("subject", cleanSubject.ifBlank { "Nachricht über OpenJobnet" })
+                put("body", cleanBody)
+                if (receiverEmail.isNotBlank()) put("receiver_email", receiverEmail.trim())
+                // MessageWrite.N adds bcc of the applicant mail only for the email draft.
+                if (typeReceiver == 6) {
+                    val own = _state.value.account?.email?.trim().orEmpty()
+                    if (own.isNotBlank()) put("bcc", kotlinx.serialization.json.buildJsonArray {
+                        add(kotlinx.serialization.json.JsonPrimitive(own))
+                    })
+                }
+            }
+            client.saveMessageDraft(token, payload, draftId)
+            val messages = client.messages(token, 2)
+            _state.update { current ->
+                current.leavingCompose().copy(
+                    messages = messages,
+                    messageType = 2,
+                    info = "Entwurf gespeichert",
+                )
+            }
+        }
+    }
+
+    /**
+     * Leaves the composer for the message list. The detail underneath still holds the
+     * pre-edit text, so it is dropped instead of shown as if it were current.
+     */
+    private fun UiState.leavingCompose(): UiState {
+        val compose = route as? Route.MessageCompose ?: return this
+        var stack = backStack.dropLast(1)
+        if (compose.draftId != null && (stack.lastOrNull() as? Route.MessageDetail)?.id == compose.draftId) {
+            stack = stack.dropLast(1)
+        }
+        return copy(
+            route = Route.Messages,
+            backStack = stack,
+            composeSubject = "",
+            composeBody = "",
+            composeEmail = "",
+            messageDetail = if (messageDetail?.id == compose.draftId) null else messageDetail,
+        )
+    }
+
+    private fun loadComposeDraft(id: Int) = withSession { token ->
+        val detail = client.messageDetail(token, id, 2)
+            ?: _state.value.messages.firstOrNull { it.id == id }?.raw
+        val subject = detail?.textOrNull("subject").orEmpty()
+        val body = detail?.textOrNull("body").orEmpty()
+        val email = detail?.textOrNull("receiver_email").orEmpty()
+        _state.update { current ->
+            if ((current.route as? Route.MessageCompose)?.draftId != id) return@update current
+            current.copy(composeSubject = subject, composeBody = body, composeEmail = email)
+        }
+    }
+
+    fun openChat() {
+        if (demoMode && store.load() == null) {
+            _state.update { it.copy(info = "Demo: Chat ist nicht verbunden") }
+            return
+        }
+        if (chatAccepted && _state.value.chatConnected) {
+            chatSocket.send(de.pierelucas.openjobnet.chat.chatContactsFrame())
+            return
+        }
+        viewModelScope.launch {
+            val session = store.load()
+            if (session == null) {
+                _state.update { it.copy(error = "Chat braucht eine Anmeldung") }
+                return@launch
+            }
+            val token = usableToken(session)
+            if (token == null) {
+                expire()
+                return@launch
+            }
+            if (_state.value.account == null) {
+                val account = runCatching { client.userInfo(token) }.getOrNull()
+                if (account != null) _state.update { it.copy(account = account) }
+            }
+            val id = applicantId()
+            if (id == null) {
+                _state.update { it.copy(error = "Chat braucht die Nutzer-Id aus dem Konto") }
+                return@launch
+            }
+            connectChat(id, token)
+        }
+    }
+
+    /** The refresh action reconnects instead of reusing a possibly stale socket. */
+    fun refreshChat() {
+        closeChat()
+        openChat()
+    }
+
+    fun openChatThread(id: Int) {
+        openChat()
+        if (chatAccepted) sendHistory(id)
+        markVisibleRead(id)
+    }
+
+    fun sendChat(text: String): Boolean {
+        val id = (_state.value.route as? Route.ChatThread)?.id ?: return false
+        val clean = text.trim()
+        if (clean.isEmpty()) return false
+        val frame = de.pierelucas.openjobnet.chat.chatSendFrame(id, clean, System.currentTimeMillis() / 1000)
+        if (!chatSocket.send(frame)) {
+            _state.update { it.copy(error = "Chat nicht verbunden") }
+            return false
+        }
+        sendHistory(id)
+        return true
+    }
+
+    fun startCall() {
+        val id = (_state.value.route as? Route.ChatThread)?.id ?: return
+        val contact = _state.value.chatContacts.firstOrNull { it.id == id }
+        if (contact?.isRtc != true) return
+        val frame = de.pierelucas.openjobnet.chat.chatOpenCallFrame(id, System.currentTimeMillis() / 1000)
+        if (!chatSocket.send(frame)) {
+            _state.update { it.copy(error = "Chat nicht verbunden") }
+        }
+    }
+
+    fun acceptCall() {
+        val call = _state.value.route as? Route.Call ?: return
+        if (call.link.isBlank()) return
+        openJobAd(call.link)
+    }
+
+    fun declineCall() = back()
+
+    suspend fun loadChatImage(url: String): ByteArray? = withContext(Dispatchers.IO) {
+        runCatching {
+            val token = store.load()?.let { usableToken(it) }
+            val request = okhttp3.Request.Builder().url(url).get().apply {
+                // Chat media lives on the Jobnet host; never send the bearer elsewhere.
+                if (token != null && isJobnetUrl(url)) header("Authorization", "Bearer $token")
+            }.build()
+            client.httpClient().newCall(request).execute().use { response ->
+                if (!response.isSuccessful) null else response.body.bytes()
+            }
+        }.getOrNull()
+    }
+
+    private fun connectChat(applicantId: Int, token: String) {
+        val epoch = ++chatEpoch
+        chatAccepted = false
+        _state.update { it.copy(chatConnected = false, chatSelfId = applicantId) }
+        chatSocket.onText = { raw ->
+            viewModelScope.launch {
+                if (epoch != chatEpoch) return@launch
+                handleChatFrame(raw)
+            }
+        }
+        chatSocket.onClosed = {
+            viewModelScope.launch {
+                if (epoch != chatEpoch) return@launch
+                _state.update { it.copy(chatConnected = false) }
+            }
+        }
+        chatSocket.connect(applicantId, token)
+    }
+
+    private fun handleChatFrame(raw: String) {
+        when (val event = de.pierelucas.openjobnet.chat.parseChatEvent(raw)) {
+            de.pierelucas.openjobnet.chat.ChatEvent.TokenAccepted -> {
+                chatAccepted = true
+                chatRefreshTried = false
+                _state.update { it.copy(chatConnected = true) }
+                chatSocket.send(de.pierelucas.openjobnet.chat.chatInitFrame())
+                chatSocket.send(de.pierelucas.openjobnet.chat.chatContactsFrame())
+                (_state.value.route as? Route.ChatThread)?.let { sendHistory(it.id) }
+            }
+            de.pierelucas.openjobnet.chat.ChatEvent.InvalidToken -> {
+                if (chatRefreshTried) return
+                chatRefreshTried = true
+                viewModelScope.launch {
+                    val refresh = store.load()?.refreshToken ?: return@launch
+                    val next = (refreshToken(refresh) as? RefreshResult.Ok)?.token ?: return@launch
+                    val id = applicantId() ?: return@launch
+                    connectChat(id, next)
+                }
+            }
+            is de.pierelucas.openjobnet.chat.ChatEvent.Contacts ->
+                _state.update { it.copy(chatContacts = event.contacts) }
+            is de.pierelucas.openjobnet.chat.ChatEvent.Messages -> {
+                _state.update { current ->
+                    val merged = LinkedHashMap<Int, de.pierelucas.openjobnet.chat.ChatLine>()
+                    current.chatLines.forEach { merged[it.id] = it }
+                    event.lines.forEach { merged[it.id] = it }
+                    current.copy(chatLines = merged.values.sortedBy { it.isoTime })
+                }
+                markVisibleRead((_state.value.route as? Route.ChatThread)?.id)
+            }
+            is de.pierelucas.openjobnet.chat.ChatEvent.CallLink -> {
+                val thread = _state.value.route as? Route.ChatThread
+                val contact = _state.value.chatContacts.firstOrNull { it.id == thread?.id }
+                navigate(Route.Call(event.url, contact?.title.orEmpty(), contact?.photo.orEmpty()))
+            }
+            de.pierelucas.openjobnet.chat.ChatEvent.Ignored -> Unit
+        }
+    }
+
+    private fun sendHistory(rosterId: Int) {
+        if (!chatAccepted) return
+        chatSocket.send(
+            de.pierelucas.openjobnet.chat.chatHistoryFrame(rosterId, System.currentTimeMillis() / 1000),
+        )
+    }
+
+    private fun markVisibleRead(contactId: Int?) {
+        if (contactId == null) return
+        val sid = accountSid() ?: return
+        val selfId = _state.value.chatSelfId
+        _state.value.chatLines
+            .filter { it.belongsTo(contactId) && it.isoReadTime == null && it.fromId != selfId && it.id !in readSent }
+            .forEach { line ->
+                val sent = chatSocket.send(de.pierelucas.openjobnet.chat.chatReadFrame(sid, line.id))
+                if (sent) readSent += line.id
+            }
+    }
+
+    private fun applicantId(): Int? {
+        val applicant = _state.value.account?.rawObject()?.get("applicant") as? JsonObject ?: return null
+        return (applicant["id"] as? kotlinx.serialization.json.JsonPrimitive)?.intOrNull
+    }
+
+    private fun closeChat() {
+        chatEpoch++
+        chatSocket.close()
+        chatAccepted = false
+        _state.update { it.copy(chatConnected = false) }
+        readSent.clear()
+    }
+
+    override fun onCleared() {
+        closeChat()
+        super.onCleared()
+    }
+
     // ---- Privacy, password, account ----
 
     fun loadPrivacy() {
@@ -898,19 +1236,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteAccount() {
         withSession { token ->
+            closeChat()
+            jobAdToken = null
             client.deleteAccount(token)
             store.clear()
-            _state.update {
-                UiState(
-                    auth = AuthState.SignedOut,
-                    info = "Konto gelöscht",
-                    themeMode = settings.themeMode,
-                    accent = settings.accent,
-                    letterTemplate = settings.letterTemplate,
-                    profile = settings.profile(),
-                    defaultAttachmentIds = settings.defaultAttachmentIds,
-                )
-            }
+            _state.update { sessionState(AuthState.SignedOut, info = "Konto gelöscht") }
         }
     }
 
@@ -1236,9 +1566,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             removeDraft(id)
             _state.update { value ->
+                val onDetail = (value.route as? Route.DraftDetail)?.id == id
                 value.copy(
-                    route = value.backStack.lastOrNull() ?: Route.Applications,
-                    backStack = value.backStack.dropLast(1),
+                    route = if (onDetail) value.backStack.lastOrNull() ?: Route.Applications else value.route,
+                    backStack = if (onDetail) value.backStack.dropLast(1) else value.backStack,
                     editor = if (value.editor?.draftId == id) null else value.editor,
                     info = "Eintrag gelöscht",
                 )
@@ -1641,7 +1972,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun ensureResume(): JsonObject? {
         _state.value.resume?.let { return it }
         val session = store.load() ?: return null
-        val token = runCatching { validToken(session) }.getOrNull() ?: return null
+        val token = runCatching { usableToken(session) }.getOrNull() ?: return null
         val resume = runCatching { client.editor(token, _state.value.language) }.getOrNull() ?: return null
         _state.update { it.copy(resume = resume) }
         return resume
@@ -1796,7 +2127,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
             try {
-                var token = validToken(session)
+                var token = usableToken(session)
                 if (token == null) {
                     expire()
                     return@launch
@@ -1806,21 +2137,21 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 } catch (error: JobnetException) {
                     if (error.status != 401) throw error
                     val refresh = store.load()?.refreshToken ?: session.refreshToken
-                    token = refreshToken(refresh)
-                    if (token == null) {
-                        expire()
-                        return@launch
+                    when (val refreshed = refreshToken(refresh)) {
+                        is RefreshResult.Ok -> block(refreshed.token)
+                        is RefreshResult.Rejected -> {
+                            expire()
+                            return@launch
+                        }
+                        is RefreshResult.Unavailable -> throw JobnetException("Keine Verbindung. Die Anmeldung bleibt gespeichert.")
                     }
-                    block(token)
                 }
                 _state.update { it.copy(busy = false) }
             } catch (error: JobnetException) {
-                if (error.status == 401) store.clear()
                 _state.update {
                     it.copy(
                         busy = false,
                         error = error.message ?: "Anfrage fehlgeschlagen",
-                        auth = if (error.status == 401) AuthState.Expired else it.auth,
                     )
                 }
             } catch (error: Exception) {
@@ -1829,22 +2160,53 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private suspend fun validToken(session: Session): String? {
-        if (!session.isExpired()) return session.accessToken
-        return refreshToken(session.refreshToken)
+    private suspend fun restoreSession(session: Session) {
+        if (!session.isExpired()) {
+            loadJobs()
+            return
+        }
+        when (refreshToken(session.refreshToken)) {
+            is RefreshResult.Ok -> loadJobs()
+            is RefreshResult.Rejected -> expire()
+            is RefreshResult.Unavailable -> _state.update {
+                it.copy(busy = false, auth = AuthState.SignedIn, info = "Offline. Die Anmeldung bleibt gespeichert.")
+            }
+        }
     }
 
-    private suspend fun refreshToken(refresh: String): String? {
-        val refreshed = runCatching { client.refresh(refresh) }.getOrNull() ?: return null
-        val access = refreshed.accessToken ?: return null
-        val next = refreshed.refreshToken ?: refresh
-        store.updateFromRefresh(access, next, refreshed.expiresIn ?: 0L)
-        _state.update { it.copy(auth = AuthState.SignedIn) }
-        return access
+    /** Null only when the server rejected the refresh token. Network errors keep the old access token. */
+    private suspend fun usableToken(session: Session): String? {
+        if (!session.isExpired()) return session.accessToken
+        return when (val refreshed = refreshToken(session.refreshToken)) {
+            is RefreshResult.Ok -> refreshed.token
+            is RefreshResult.Rejected -> null
+            is RefreshResult.Unavailable -> session.accessToken
+        }
+    }
+
+    private suspend fun refreshToken(refresh: String): RefreshResult = refreshMutex.withLock {
+        // Concurrent loads can reach the refresh at once. If another call already
+        // rotated the tokens, reuse its result instead of spending the old token.
+        val stored = store.load() ?: return@withLock RefreshResult.Rejected
+        if (stored.refreshToken != refresh) return@withLock RefreshResult.Ok(stored.accessToken)
+        try {
+            val refreshed = client.refresh(refresh)
+            val access = refreshed.accessToken
+            if (access.isNullOrBlank()) return@withLock RefreshResult.Rejected
+            store.updateFromRefresh(access, refreshed.refreshToken ?: refresh, refreshed.expiresIn ?: 0L)
+            _state.update { it.copy(auth = AuthState.SignedIn) }
+            RefreshResult.Ok(access)
+        } catch (error: JobnetException) {
+            if (error.status == 401 || error.status == 403) RefreshResult.Rejected else RefreshResult.Unavailable
+        } catch (error: Exception) {
+            RefreshResult.Unavailable
+        }
     }
 
     private fun expire() {
+        closeChat()
+        jobAdToken = null
         store.clear()
-        _state.update { it.copy(busy = false, auth = AuthState.Expired) }
+        _state.update { sessionState(AuthState.Expired) }
     }
 }

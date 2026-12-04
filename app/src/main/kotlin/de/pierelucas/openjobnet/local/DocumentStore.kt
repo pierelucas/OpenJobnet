@@ -29,8 +29,10 @@ class DocumentStore(context: Context) {
             val migrated = documents.map { document ->
                 if (document.id in missing) migrateLegacy(document, activeCvId) else document
             }
-            if (migrated != documents) writeMeta(migrated)
-            migrated.filter { fileFor(it).exists() }
+            // Drop metadata for files removed outside the app, otherwise rows stay forever.
+            val existing = migrated.filter { fileFor(it).exists() }
+            if (existing != documents) writeMeta(existing)
+            existing
         }
     }
 
@@ -55,17 +57,24 @@ class DocumentStore(context: Context) {
             kind = if (category == DocCategory.Other) kind else DocKind.Sonstiges,
             includeByDefault = includeByDefault,
         )
-        fileFor(document).writeBytes(bytes)
         mutex.withLock {
             val current = readMeta()
-            writeMeta(current + document)
+            try {
+                fileFor(document).writeBytes(bytes)
+                writeMeta(current + document)
+            } catch (error: Exception) {
+                fileFor(document).delete()
+                throw error
+            }
         }
         document
     }
 
     suspend fun delete(document: LocalDocument) = withContext(Dispatchers.IO) {
-        fileFor(document).delete()
-        mutex.withLock { writeMeta(readMeta().filterNot { it.id == document.id }) }
+        mutex.withLock {
+            writeMeta(readMeta().filterNot { it.id == document.id })
+            fileFor(document).delete()
+        }
     }
 
     suspend fun markUploaded(id: String) = withContext(Dispatchers.IO) {

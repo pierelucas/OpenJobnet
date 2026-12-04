@@ -108,6 +108,7 @@ fun MessageDetailScreen(
     type: Int,
     error: String?,
     onDelete: () -> Unit,
+    onEdit: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     Column(
@@ -140,6 +141,10 @@ fun MessageDetailScreen(
                 Modifier.padding(16.dp),
                 style = MaterialTheme.typography.bodyMedium,
             )
+        }
+        if (type == 2 && onEdit != null) {
+            Spacer(Modifier.height(12.dp))
+            Button(onClick = onEdit, modifier = Modifier.fillMaxWidth()) { Text("Bearbeiten") }
         }
         if (type != 1) {
             Spacer(Modifier.height(12.dp))
