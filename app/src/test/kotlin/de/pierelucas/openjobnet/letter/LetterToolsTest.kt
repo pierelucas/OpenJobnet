@@ -114,22 +114,22 @@ class LetterToolsTest {
             "",
         )
         assertFalse(result.usedLlm)
-        assertTrue(result.letter.contains("Sehr geehrte Damen und Herren"))
+        assertTrue(result.letter.contains("Guten Tag,"))
         assertTrue(result.letter.contains("Max Mustermann"))
-        assertTrue(result.mail.contains("Bewerbung als Erzieher"))
+        assertTrue(result.mail.contains("Bewerbung um die Stelle als Erzieher in Minden"))
     }
 
     @Test
     fun fallbackHasNoLeadingIndentAndStylesDiffer() = runBlocking {
         val generator = LetterGenerator(OkHttpClient())
         val formal = generator.generate(LlmConfig("", "", ""), profile(), job(), WritingStyle.Formal, "")
-        val personal = generator.generate(LlmConfig("", "", ""), profile(), job(), WritingStyle.Personal, "")
+        val short = generator.generate(LlmConfig("", "", ""), profile(), job(), WritingStyle.Short, "")
 
         assertTrue(formal.letter.lines().none { it.startsWith(" ") })
-        assertTrue(personal.letter.lines().none { it.startsWith(" ") })
-        assertTrue(formal.letter.contains("erlaube ich mir"))
-        assertTrue(personal.letter.contains("direkt angesprochen"))
-        assertTrue(formal.letter != personal.letter)
+        assertTrue(short.letter.lines().none { it.startsWith(" ") })
+        assertTrue(formal.letter.contains("die Sie bei Jobnet ausgeschrieben haben"))
+        assertTrue(short.letter.startsWith("Guten Tag,"))
+        assertTrue(formal.letter != short.letter)
         assertTrue(formal.mail.lines().none { it.startsWith(" ") })
     }
 

@@ -117,7 +117,7 @@ Entfernt: `api/DaemonClient.kt`, Daemon-DTOs, Daemon-Screens, Daemon-Token, Daem
 - **Nur erstellen:** gleicher Weg ohne SMTP, Status `Draft`.
 - **Nur Anschreiben:** `kind=Letter`, keine Mailadresse nötig.
 - **Alle Jobs:** Dialog (nur erstellen / erstellen+senden), sequenziell, Fortschritt `n/m`, abbrechbar; Jobs ohne Empfänger werden übersprungen und am Ende gemeldet.
-- **Neu erzeugen:** Stil-Chips (Kürzer, Förmlicher, Persönlicher) oder Freitext-Anweisung; ersetzt Text nach Bestätigung.
+- **Neu erzeugen:** Variante wählen (Standard, Sachlich-förmlich, Kurz & modern, Quereinstieg, Ausbildung, Aushilfe / Minijob) oder Freitext-Anweisung; ersetzt Text nach Bestätigung.
 - **Bearbeiten:** Letter- und Mailtext frei editierbar, Autosave beim Verlassen/Regenerieren.
 - **Löschen:** nur nach Bestätigung; gesendete und offene gleich behandelt.
 - **Export:** Auswahlmodus in Liste, einzeln/ausgewählt/alle.

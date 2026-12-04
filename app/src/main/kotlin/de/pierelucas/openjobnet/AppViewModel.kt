@@ -20,6 +20,7 @@ import de.pierelucas.openjobnet.letter.DinLetter
 import de.pierelucas.openjobnet.letter.EmailFinder
 import de.pierelucas.openjobnet.letter.JobText
 import de.pierelucas.openjobnet.letter.LetterGenerator
+import de.pierelucas.openjobnet.letter.LetterTemplates
 import de.pierelucas.openjobnet.letter.LlmCatalog
 import de.pierelucas.openjobnet.letter.LlmConfig
 import de.pierelucas.openjobnet.letter.LlmProviders
@@ -184,6 +185,8 @@ data class UiState(
     val themeMode: ThemeMode = ThemeMode.System,
     val accent: Accent = Accent.Green,
     val letterTemplate: LetterTemplate = LetterTemplate.DinB,
+    /** null = automatic by job type. */
+    val defaultStyle: WritingStyle? = null,
     val profile: ApplicantProfile = ApplicantProfile("", "", "", "", "", "", ""),
     val defaultAttachmentIds: List<String> = emptyList(),
     val llmConfigured: Boolean = false,
@@ -274,6 +277,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             themeMode = settings.themeMode,
             accent = settings.accent,
             letterTemplate = settings.letterTemplate,
+            defaultStyle = settings.defaultStyle,
             profile = settings.profile(),
             defaultAttachmentIds = settings.defaultAttachmentIds,
             llmConfigured = llmConfig().configured,
@@ -1550,7 +1554,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         ),
         recipient = if (kind == DraftKind.Application) job.applyEmail.orEmpty() else "",
         subject = if (kind == DraftKind.Application) {
-            "Bewerbung als ${job.position ?: "Mitarbeiter"}"
+            LetterTemplates.subject(JobSnapshot(title = job.position.orEmpty()))
         } else {
             "Anschreiben"
         },
@@ -1564,7 +1568,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             addDraft(draft)
             openDraft(draft.id)
             _state.update { it.copy(busy = true, error = null) }
-            val outcome = generateFor(draft.id, WritingStyle.Standard, "")
+            val outcome = generateFor(draft.id, resolveStyle(draft.job), "")
             _state.update { it.copy(busy = false) }
             if (sendNow && kind == DraftKind.Application) {
                 val current = _state.value.drafts.firstOrNull { it.id == draft.id }
@@ -1593,8 +1597,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     subject = draft.subject,
                     letterText = draft.letterText,
                     mailText = draft.mailText,
-                    style = runCatching { WritingStyle.valueOf(draft.style) }
-                        .getOrDefault(WritingStyle.Standard),
+                    style = WritingStyle.parse(draft.style),
                     attachmentIds = draft.attachmentIds,
                 ),
             )
@@ -1864,7 +1867,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             currentCoroutineContext().ensureActive()
             val draft = newDraft(job, DraftKind.Application)
             addDraft(draft)
-            when (generateFor(draft.id, WritingStyle.Standard, "", quiet = true)) {
+            when (generateFor(draft.id, resolveStyle(draft.job), "", quiet = true)) {
                 GenOutcome.Ok -> created++
                 GenOutcome.TemplateAfterLlmFailure -> {
                     created++
@@ -2119,7 +2122,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---- Settings ----
 
-    fun saveProfile(name: String, street: String, zip: String, city: String, phone: String, email: String, profileText: String) {
+    fun saveProfile(
+        name: String,
+        street: String,
+        zip: String,
+        city: String,
+        phone: String,
+        email: String,
+        profileText: String,
+        availability: String,
+        salary: String,
+    ) {
         settings.fullName = name
         settings.street = street
         settings.zip = zip
@@ -2127,6 +2140,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         settings.phone = phone
         settings.email = email
         settings.profileText = profileText
+        settings.availability = availability
+        settings.salary = salary
         _state.update { it.copy(profile = settings.profile(), info = "Profil gespeichert") }
     }
 
@@ -2250,6 +2265,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(accent = accent) }
     }
 
+    /** null = automatic: variant by job type, otherwise Standard. */
+    fun setDefaultStyle(style: WritingStyle?) {
+        settings.defaultStyle = style
+        _state.update { it.copy(defaultStyle = style) }
+    }
+
+    private fun resolveStyle(job: JobSnapshot): WritingStyle =
+        settings.defaultStyle ?: LetterTemplates.autoStyle(job)
+
     fun setLetterTemplate(template: LetterTemplate) {
         settings.letterTemplate = template
         _state.update { it.copy(letterTemplate = template) }
@@ -2268,21 +2292,22 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         city = current.city.ifBlank { "Minden" },
                         phone = current.phone.ifBlank { "0571 123456" },
                         email = current.email.ifBlank { "max@example.de" },
+                        profileText = current.profileText.ifBlank {
+                            "Ich habe drei Jahre in einer Großküche gearbeitet und kenne Hygiene- und Zeitabläufe."
+                        },
+                    )
+                    val sampleJob = JobSnapshot(
+                        id = 0,
+                        title = "Küchenhilfe (m/w/d)",
+                        company = "Muster GmbH\nPersonalabteilung\n32423 Minden",
+                        location = "Minden",
                     )
                     val draft = CoverDraft(
                         id = "template-preview",
-                        job = JobSnapshot(
-                            id = 0,
-                            title = "Küchenhilfe",
-                            company = "Muster GmbH\nPersonalabteilung\n32423 Minden",
-                        ),
+                        job = sampleJob,
                         recipient = "bewerbung@example.de",
                         subject = "Bewerbung als Küchenhilfe",
-                        letterText = "Sehr geehrte Damen und Herren,\n\n" +
-                            "mit großem Interesse habe ich Ihre Ausschreibung als Küchenhilfe gelesen. " +
-                            "Meine Erfahrung in der Küche und meine sorgfältige Arbeitsweise passen gut zu Ihrer Stelle.\n\n" +
-                            "Für Rückfragen stehe ich Ihnen gerne zur Verfügung.\n\n" +
-                            "Mit freundlichen Grüßen",
+                        letterText = LetterTemplates.letter(WritingStyle.Standard, sampleProfile, sampleJob),
                     )
                     val dir = File(getApplication<Application>().cacheDir, "exports").apply { mkdirs() }
                     val file = File(dir, "template-${template.name}.pdf")
@@ -2337,7 +2362,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 letterText = result.letter,
                 mailText = result.mail,
                 style = style.name,
-                subject = it.subject.ifBlank { "Bewerbung als ${it.job.title}" },
+                subject = it.subject.ifBlank { LetterTemplates.subject(it.job) },
                 updatedAt = System.currentTimeMillis(),
                 error = null,
                 templateFallback = result.llmFailed,
@@ -2424,7 +2449,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (draft.letterText.isBlank()) {
             val outcome = generateFor(
                 id,
-                runCatching { WritingStyle.valueOf(draft.style) }.getOrDefault(WritingStyle.Standard),
+                WritingStyle.parse(draft.style),
                 "",
                 quiet = quiet,
             )

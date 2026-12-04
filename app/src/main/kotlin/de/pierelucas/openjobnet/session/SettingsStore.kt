@@ -29,11 +29,69 @@ enum class LetterTemplate(val label: String, val hint: String) {
 
 enum class SmtpSecurity { Ssl, StartTls, None }
 
-enum class WritingStyle(val label: String, val directive: String) {
-    Standard("Standard", ""),
-    Short("Kürzer", "Fasse den Brief deutlich kürzer, maximal 180 Wörter."),
-    Formal("Förmlicher", "Formuliere besonders höflich, sachlich und förmlich."),
-    Personal("Persönlicher", "Formuliere wärmer und persönlicher, ohne unprofessionell zu wirken."),
+/**
+ * Letter variants. The enum names are stored in drafts and settings, so [Standard], [Formal]
+ * and [Short] keep their names. Older drafts may still say "Personal": [parse] maps it to [Standard].
+ */
+enum class WritingStyle(
+    val label: String,
+    val hint: String,
+    /** Instruction for the LLM prompt. */
+    val directive: String,
+    /** Upper bound for the letter body in the LLM prompt (one page). */
+    val letterWords: Int,
+    /** Formal salutation ("Sehr geehrte ...") or the short one ("Guten Tag ..."). */
+    val casualSalutation: Boolean = false,
+) {
+    Standard(
+        "Standard",
+        "Ausgewogen: freundlich, sachlich, eine Seite",
+        "Ausgewogener, freundlicher und sachlicher Ton. Vier kurze Absätze.",
+        280,
+    ),
+    Formal(
+        "Sachlich-förmlich",
+        "Für Verwaltung, Träger und große Betriebe",
+        "Besonders sachlich und förmlich, ohne Umgangssprache, ohne Ausrufezeichen, klare Satzbauten.",
+        300,
+    ),
+    Short(
+        "Kurz & modern",
+        "Wenige Sätze, direkte Ansprache",
+        "Kurz und direkt: drei kurze Absätze, kein Schachtelsatz, keine Floskeln.",
+        150,
+        casualSalutation = true,
+    ),
+    Career(
+        "Quereinstieg",
+        "Wechsel aus einem anderen Berufsfeld",
+        "Die Person kommt aus einem anderen Berufsfeld. Erkläre knapp den Wechsel und nenne nur Stärken aus den " +
+            "gelieferten Angaben, die sich auf die neue Stelle übertragen lassen. Keine erfundenen Stationen.",
+        300,
+    ),
+    Training(
+        "Ausbildung",
+        "Bewerbung um einen Ausbildungsplatz",
+        "Bewerbung um einen Ausbildungsplatz: Lernbereitschaft und Motivation für den Beruf, Probetag oder Praktikum " +
+            "als Angebot. Nur Angaben aus dem Profil, keine erfundenen Noten oder Praktika.",
+        250,
+    ),
+    Helper(
+        "Aushilfe / Minijob",
+        "Helferstelle, Aushilfe oder Minijob: kurz und praktisch",
+        "Kurz, freundlich und praktisch für eine Helfer-, Aushilfs- oder Minijob-Stelle. Verfügbarkeit und " +
+            "Erreichbarkeit stehen im Vordergrund.",
+        130,
+        casualSalutation = true,
+    ),
+    ;
+
+    companion object {
+        fun parse(name: String?): WritingStyle = when (name) {
+            null, "", "Personal" -> Standard
+            else -> entries.firstOrNull { it.name == name } ?: Standard
+        }
+    }
 }
 
 class SettingsStore(context: Context) {
@@ -60,6 +118,12 @@ class SettingsStore(context: Context) {
             return migrated
         }
         set(value) = prefs.edit { putString(KEY_TEMPLATE, value.name) }
+
+    /** null = automatic (by job type, otherwise Standard). */
+    var defaultStyle: WritingStyle?
+        get() = prefs.getString(KEY_STYLE, null)?.takeIf { it != "Auto" }
+            ?.let { WritingStyle.parse(it) }
+        set(value) = prefs.edit { putString(KEY_STYLE, value?.name ?: "Auto") }
 
     var fullName: String
         get() = prefs.getString(KEY_NAME, "") ?: ""
@@ -89,6 +153,16 @@ class SettingsStore(context: Context) {
     var profileText: String
         get() = prefs.getString(KEY_PROFILE, "") ?: ""
         set(value) = prefs.edit { putString(KEY_PROFILE, value.trim()) }
+
+    /** Earliest start, free text ("ab sofort", "01.03.2027"). Used in letters when set. */
+    var availability: String
+        get() = prefs.getString(KEY_AVAILABILITY, "") ?: ""
+        set(value) = prefs.edit { putString(KEY_AVAILABILITY, value.trim()) }
+
+    /** Salary expectation, free text. Only used when the job ad asks for it. */
+    var salary: String
+        get() = prefs.getString(KEY_SALARY, "") ?: ""
+        set(value) = prefs.edit { putString(KEY_SALARY, value.trim()) }
 
     var llmBaseUrl: String
         get() = prefs.getString(KEY_LLM_URL, "https://api.openai.com/v1") ?: ""
@@ -179,6 +253,9 @@ class SettingsStore(context: Context) {
         private const val KEY_PHONE = "profile_phone"
         private const val KEY_EMAIL = "profile_email"
         private const val KEY_PROFILE = "profile_text"
+        private const val KEY_STYLE = "letter_style_default"
+        private const val KEY_AVAILABILITY = "profile_availability"
+        private const val KEY_SALARY = "profile_salary"
         private const val KEY_LLM_URL = "llm_url"
         private const val KEY_LLM_MODEL = "llm_model"
         private const val KEY_LLM_PROVIDER = "llm_provider"

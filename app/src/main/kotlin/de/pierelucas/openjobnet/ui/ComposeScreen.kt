@@ -201,17 +201,18 @@ fun DraftEditorScreen(
 
         if (!readOnly) {
             Spacer(Modifier.height(12.dp))
-            Text("Stil", style = MaterialTheme.typography.labelMedium)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                WritingStyle.entries.forEach { style ->
-                    FilterChip(
-                        selected = editor.style == style,
-                        onClick = { onStyle(style) },
-                        enabled = !disabled,
-                        label = { Text(style.label) },
-                    )
-                }
-            }
+            Text("Variante", style = MaterialTheme.typography.labelMedium)
+            StyleDropdown(
+                selected = editor.style,
+                allowAuto = false,
+                enabled = !disabled,
+                onSelect = { style -> style?.let(onStyle) },
+            )
+            Text(
+                editor.style.hint + ". Gilt beim nächsten „Neu erzeugen“.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(
                 value = editor.instruction,

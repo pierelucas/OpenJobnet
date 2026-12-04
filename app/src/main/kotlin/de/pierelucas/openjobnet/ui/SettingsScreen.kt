@@ -47,6 +47,7 @@ import de.pierelucas.openjobnet.session.ApplicantProfile
 import de.pierelucas.openjobnet.session.LetterTemplate
 import de.pierelucas.openjobnet.session.SmtpSecurity
 import de.pierelucas.openjobnet.session.ThemeMode
+import de.pierelucas.openjobnet.session.WritingStyle
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 
@@ -56,6 +57,7 @@ fun SettingsScreen(
     themeMode: ThemeMode,
     accent: Accent,
     letterTemplate: LetterTemplate,
+    defaultStyle: WritingStyle?,
     profile: ApplicantProfile,
     llmConfigured: Boolean,
     smtpConfigured: Boolean,
@@ -80,7 +82,8 @@ fun SettingsScreen(
     onAccent: (Accent) -> Unit,
     onTemplate: (LetterTemplate) -> Unit,
     onPreviewTemplate: (LetterTemplate) -> Unit,
-    onProfile: (String, String, String, String, String, String, String) -> Unit,
+    onDefaultStyle: (WritingStyle?) -> Unit,
+    onProfile: (String, String, String, String, String, String, String, String, String) -> Unit,
     onLlm: (String, String, String) -> Unit,
     onLlmProvider: (String) -> Unit,
     onFetchModels: (quiet: Boolean) -> Unit,
@@ -98,6 +101,8 @@ fun SettingsScreen(
     var phone by remember(profile) { mutableStateOf(profile.phone) }
     var email by remember(profile) { mutableStateOf(profile.email) }
     var profileText by remember(profile) { mutableStateOf(profile.profileText) }
+    var availability by remember(profile) { mutableStateOf(profile.availability) }
+    var salary by remember(profile) { mutableStateOf(profile.salary) }
 
     var llmUrl by remember(initialLlmBaseUrl) { mutableStateOf(initialLlmBaseUrl) }
     var llmModel by remember(initialLlmModel) { mutableStateOf(initialLlmModel) }
@@ -203,8 +208,27 @@ fun SettingsScreen(
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = availability,
+            onValueChange = { availability = it },
+            label = { Text("Frühester Eintritt (optional)") },
+            placeholder = { Text("ab sofort, 01.03.2027, 3 Monate Kündigungsfrist") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = salary,
+            onValueChange = { salary = it },
+            label = { Text("Gehaltsvorstellung (optional)") },
+            placeholder = { Text("z. B. 3.200 € brutto im Monat") },
+            supportingText = { Text("Steht nur im Anschreiben, wenn die Anzeige danach fragt.") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(8.dp))
         Button(
-            onClick = { onProfile(name, street, zip, city, phone, email, profileText) },
+            onClick = { onProfile(name, street, zip, city, phone, email, profileText, availability, salary) },
             modifier = Modifier.fillMaxWidth(),
         ) { Text("Profil speichern") }
 
@@ -558,6 +582,15 @@ fun SettingsScreen(
             }
         }
         Spacer(Modifier.height(8.dp))
+        Text("Anschreiben-Variante", style = MaterialTheme.typography.labelMedium)
+        StyleDropdown(selected = defaultStyle, allowAuto = true, onSelect = onDefaultStyle)
+        Text(
+            defaultStyle?.hint
+                ?: "Wählt je Stelle: Ausbildung, Aushilfe/Minijob oder Quereinstieg am Titel erkannt, sonst Standard",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(12.dp))
         Text("Briefvorlage", style = MaterialTheme.typography.labelMedium)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             LetterTemplate.entries.forEach { template ->

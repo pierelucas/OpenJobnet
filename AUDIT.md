@@ -217,3 +217,43 @@ Eingehende BBB-Frames am Gerät nicht ausgelöst (kein Chat-Socket im Testmodus)
 
 1. Der Generieren-Dialog zählt vor dem Nachladen („Für 2 Stellen …“), der zweite Absatz erklärt das Nachladen. Soll die Zahl schon die noch nicht geladenen Seiten schätzen?
 2. Wann soll `Features.VIDEO_CALL` eingeschaltet werden (dann wieder Menü und Klingeldialog; Link öffnet bereits im Browser)?
+
+## Runde 4: Anschreiben-Vorlagen und Varianten
+
+### Vorher
+
+- Lokale Vorlage und LLM-Prompt kannten nur drei Stile (Kürzer, Förmlicher, Persönlicher). „Persönlicher“ ließ das Modell Eigenschaften behaupten, die nicht im Profil stehen.
+- Anrede immer „Sehr geehrte Damen und Herren“, auch wenn die Anzeige eine Ansprechperson nennt.
+- Titel und Firma gingen unbereinigt in den Text („(m/w/d)“, Zeilenumbrüche, Postleitzahl vor dem Ort). Fehlende Felder erzeugten Lücken oder doppelte Leerzeichen.
+- Eintrittsdatum und Gehaltsvorstellung gab es im Profil nicht; das Modell ließ sich dazu nichts sagen.
+- Mail-Begleittext einheitlich, ohne Bezug zur Variante.
+
+### Neu
+
+- Zentrale, reine Vorlagen-Engine `letter/LetterTemplates.kt` (ohne Android-Typen, testbar): Bereinigung (`clean`, `jobTitle`, `placeName`), Betreff, Anrede, Variantenwahl, Brief- und Mailtext, Nachbearbeitung von LLM-Text.
+- Sechs Varianten (`WritingStyle`): **Standard**, **Sachlich-förmlich**, **Kurz & modern**, **Quereinstieg**, **Ausbildung**, **Aushilfe / Minijob**. Jede hat Label, Hinweis, LLM-Direktive, Wortlimit und eine eigene Mail.
+- Struktur jedes Briefs: Bezug zur Stelle, Qualifikation, Verfügbarkeit (und Gehalt nur, wenn Profil-Feld gefüllt **und** Anzeige danach fragt), Gesprächswunsch. Keine erfundenen Fakten, Firmenname bewusst nicht im Fließtext (Artikel bei/der/dem nicht zuverlässig), Ort nur als „in Ort“.
+- Anrede: „Sehr geehrte Frau X / Sehr geehrter Herr X“ nur, wenn neben einem Kontaktwort (Ansprechpartner, Kontakt, Rückfragen an …) genau eine Person mit Anrede steht; sonst „Sehr geehrte Damen und Herren“; Kurz & modern und Aushilfe: „Guten Tag,“. Im LLM-Pfad wird die Anrede vorgegeben und nach der Antwort erzwungen (Brief und Mail).
+- Automatische Vorauswahl (Standardeinstellung „Automatisch“): nur aus dem Stellentitel (Titel beginnt mit „Ausbildung“/„Duales Studium“ bzw. enthält Azubi/Auszubildende/„Ausbildung zum/zur/als …“ → Ausbildung; Quereinsteiger → Quereinstieg; Aushilfe/Aushilfskraft/Minijob/geringfügig/450-,538-,556-Euro → Aushilfe), Minijob zusätzlich in den ersten 400 Zeichen der Beschreibung. Sonst Standard. Beschreibungstext sonst bewusst nicht ausgewertet („mit abgeschlossener Ausbildung“ wäre Fehlalarm).
+- Profil: neue optionale Felder „Frühester Eintritt“ und „Gehaltsvorstellung“ (`profile_availability`, `profile_salary`).
+- UI schlank: **ein** Dropdown „Anschreiben-Variante“ in den Einstellungen (mit „Automatisch“), **ein** Dropdown „Variante“ im Editor (ersetzt die Stil-Chips). Kein weiterer Bildschirm.
+- LLM-Prompt: System-Prompt mit DIN 5008, Sie-Form, Anti-Floskel-Liste, festem Aufbau, Mail ≤ 60 Wörter; Nutzer-Prompt mit Variante (Label, Direktive, Wortlimit), Anrede, bereinigten Stellendaten und nur den vorhandenen optionalen Feldern.
+
+### Kompatibilität
+
+Gespeicherte Entwürfe und Einstellungen tragen den Enum-Namen (`Standard`, `Formal`, `Short`). Das alte `Personal` und unbekannte Werte werden zu Standard (`WritingStyle.parse`). Fehlt `letter_style_default`, gilt „Automatisch“. Start mit den echten Daten der Testgeräts ohne Absturz bestätigt.
+
+### Tests
+
+92 Unit-Tests, 0 Fehler (neu: `LetterTemplatesTest` mit rund 20 Fällen für fehlende Felder, „null“-Strings, doppelte Leerzeichen, Anrede, Auto-Variante, Gehalt nur bei Nachfrage, Migration `Personal`; `LlmPromptTest` für Prompt-Inhalt, erzwungene Anrede, leere LLM-Antwort → lokale Vorlage der Variante). Lint: 0 Errors, 24 Warnings (unverändert).
+
+### Gerätetest (Pixel 6a, Testmodus, Screenshots `~/openjobnet-audit/vorlagen/`)
+
+Einstellungen: neue Profilfelder, Dropdown mit sieben Einträgen (Automatisch + sechs), Auswahl wird gespeichert (`letter_style_default`). Editor: Dropdown „Variante“, Wechsel auf Aushilfe / Minijob und „Neu erzeugen“ ergibt den kurzen Text mit „Guten Tag,“ auch bei leerem Profil ohne Lücken. DIN-Vorschau unverändert. Daten danach aus `bak4` zurückgespielt, SHA-256 identisch (drafts `bf56a900…8c853`, documents `4f53cda1…b945`, settings `f0376397…029d`), `demo.flag` entfernt.
+
+### Offen nach Runde 4
+
+1. Eintritt/Gehalt aus dem Jobnet-Lebenslauf vorbelegen (lesend möglich, sofern das Feld dort existiert)?
+2. Ansprechpartner-Erkennung ist bewusst konservativ; bei Zweifel neutrale Anrede.
+3. „Guten Tag,“ für Kurz & modern und Aushilfe akzeptabel oder lieber immer „Sehr geehrte Damen und Herren“?
+4. Initiativbewerbung nicht aufgenommen (Jobnet-Stellen sind immer konkrete Anzeigen).

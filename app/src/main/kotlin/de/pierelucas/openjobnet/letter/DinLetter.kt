@@ -8,6 +8,7 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import de.pierelucas.openjobnet.local.CoverDraft
 import de.pierelucas.openjobnet.session.ApplicantProfile
+import de.pierelucas.openjobnet.session.WritingStyle
 import de.pierelucas.openjobnet.session.LetterTemplate
 import java.io.OutputStream
 
@@ -116,7 +117,7 @@ object DinLetter {
 
         y += 8 * MM
         val subject = draft.subject.ifBlank {
-            if (draft.job.title.isBlank()) "Bewerbung" else "Bewerbung als ${draft.job.title}"
+            LetterTemplates.subject(draft.job)
         }
         y = writer.drawParagraph(subject, subjectPaint, y, width, 10 * MM)
         y += 3 * MM
@@ -151,9 +152,7 @@ object DinLetter {
         attachmentNames: List<String>,
     ): String {
         val raw = normalize(draft.letterText).ifBlank {
-            "Sehr geehrte Damen und Herren,\n\n" +
-                "hiermit bewerbe ich mich um die Stelle als ${draft.job.title}. " +
-                "Meine Unterlagen habe ich beigefügt. Für Rückfragen stehe ich Ihnen gerne zur Verfügung."
+            LetterTemplates.letter(WritingStyle.Standard, profile, draft.job)
         }
         val closing = Regex(
             "(?im)^(mit freundlichen grüßen|freundliche grüße|mit freundlichem gruß|hochachtungsvoll)\\s*$",
