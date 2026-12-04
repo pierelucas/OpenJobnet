@@ -16,6 +16,8 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
 import android.text.style.StyleSpan
+import androidx.core.graphics.withClip
+import androidx.core.graphics.withTranslation
 import de.pierelucas.openjobnet.local.CoverDraft
 import de.pierelucas.openjobnet.session.ApplicantProfile
 import de.pierelucas.openjobnet.session.LetterTemplate
@@ -291,7 +293,7 @@ object DinLetter {
                     val l = layout(line, sp, bodyWidth, 1.1f)
                     val top = pt(10.0)
                     windowBody(top + l.height + pt(8.0)) { c ->
-                        c.save(); c.translate(left, top); l.draw(c); c.restore()
+                        c.withTranslation(left, top) { l.draw(this) }
                     }
                 }
             }
@@ -346,16 +348,15 @@ object DinLetter {
                     drawPhoto(c, photo, dst)
                     y += photoH + pt(7.0)
                 }
-                c.save(); c.translate(sideX, y); nameLayout.draw(c); c.restore()
+                c.withTranslation(sideX, y) { nameLayout.draw(this) }
                 y += nameLayout.height + pt(6.0)
                 if (contactLayout != null) {
                     val lp = paint(7f, bold = true, color = accent).apply { letterSpacing = 0.12f }
                     text(c, "KONTAKT", lp, sideX, y)
                     y += lp.fontSpacing + pt(1.5)
-                    c.save()
-                    c.clipRect(sideX, y, sideX + sideW, pageH - pt(10.0))
-                    c.translate(sideX, y); contactLayout.draw(c)
-                    c.restore()
+                    c.withClip(sideX, y, sideX + sideW, pageH - pt(10.0)) {
+                        withTranslation(sideX, y) { contactLayout.draw(this) }
+                    }
                 }
             }
         }
@@ -393,10 +394,9 @@ object DinLetter {
             else { srcW = bitmap.width; srcH = (bitmap.width / target).toInt() }
             val sx = (bitmap.width - srcW) / 2
             val sy = ((bitmap.height - srcH) * 0.25f).toInt() // faces sit in the upper part
-            c.save()
-            c.clipPath(Path().apply { addRoundRect(dst, pt(2.5), pt(2.5), Path.Direction.CW) })
-            c.drawBitmap(bitmap, android.graphics.Rect(sx, sy, sx + srcW, sy + srcH), dst, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
-            c.restore()
+            c.withClip(Path().apply { addRoundRect(dst, pt(2.5), pt(2.5), Path.Direction.CW) }) {
+                drawBitmap(bitmap, android.graphics.Rect(sx, sy, sx + srcW, sy + srcH), dst, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+            }
         }
 
         // ---- body blocks ----
@@ -497,7 +497,7 @@ object DinLetter {
                         if (template == LetterTemplate.Sidebar) {
                             sidebarBackground(c)
                             val np = layout(name, paint(9f, bold = true, color = accent), sideW, 1.1f)
-                            c.save(); c.translate(sideX, pt(12.0)); np.draw(c); c.restore()
+                            c.withTranslation(sideX, pt(12.0)) { np.draw(this) }
                         }
                         followHeader(c, page, total)
                     }
@@ -507,11 +507,9 @@ object DinLetter {
                         val l = item.layout
                         val topOfFirst = l.getLineTop(s.from).toFloat()
                         val height = l.getLineBottom(s.to - 1) - topOfFirst
-                        c.save()
-                        c.clipRect(left, s.y, left + bodyWidth, s.y + height)
-                        c.translate(left, s.y - topOfFirst)
-                        l.draw(c)
-                        c.restore()
+                        c.withClip(left, s.y, left + bodyWidth, s.y + height) {
+                            withTranslation(left, s.y - topOfFirst) { l.draw(this) }
+                        }
                         drawSignature(c, item, s, topOfFirst)
                     }
                     doc.finishPage(pdfPage)
