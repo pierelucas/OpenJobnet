@@ -377,4 +377,22 @@ object LetterTemplates {
             "$salutation\n\n$cleaned"
         }
     }
+
+    /** Demo job for the layout preview, matched to the text variant so the sample reads naturally. */
+    fun sampleJob(style: WritingStyle?): JobSnapshot {
+        val title = when (style) {
+            WritingStyle.Formal -> "Verwaltungsfachangestellte (m/w/d)"
+            WritingStyle.Short -> "Küchenhelfer (m/w/d)"
+            WritingStyle.Career -> "Quereinsteiger Pflegeassistenz (m/w/d)"
+            WritingStyle.Training -> "Ausbildung zum Koch (m/w/d)"
+            WritingStyle.Helper -> "Servicekraft Aushilfe (m/w/d)"
+            else -> "Küchenhilfe (m/w/d)"
+        }
+        return JobSnapshot(
+            id = 0,
+            title = title,
+            company = "Muster GmbH\nPersonalabteilung\nBeispielweg 5",
+            location = "32423 Minden",
+        )
+    }
 }

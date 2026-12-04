@@ -113,7 +113,10 @@ fun AppRoot(vm: AppViewModel) {
                         }
                     },
                     title = {
-                        Text(routeTitle(route), fontWeight = FontWeight.SemiBold)
+                        Text(
+                            if (route == Route.Settings) SettingsPages.title(state.settingsPage) else routeTitle(route),
+                            fontWeight = FontWeight.SemiBold,
+                        )
                     },
                     actions = {
                         if (route != Route.Settings) {
@@ -462,6 +465,9 @@ fun AppRoot(vm: AppViewModel) {
                             themeMode = state.themeMode,
                             accent = state.accent,
                             letterTemplate = state.letterTemplate,
+                            letterAccent = state.letterAccent,
+                            letterFont = state.letterFont,
+                            settingsPage = state.settingsPage,
                             defaultStyle = state.defaultStyle,
                             profile = state.profile,
                             llmConfigured = state.llmConfigured,
@@ -486,7 +492,10 @@ fun AppRoot(vm: AppViewModel) {
                             onTheme = vm::setTheme,
                             onAccent = vm::setAccent,
                             onTemplate = vm::setLetterTemplate,
-                            onPreviewTemplate = vm::previewTemplate,
+                            onPreviewTemplate = vm::previewLetterLayout,
+                            onLetterAccent = vm::setLetterAccent,
+                            onLetterFont = vm::setLetterFont,
+                            onSettingsPage = vm::openSettingsPage,
                             onDefaultStyle = vm::setDefaultStyle,
                             onProfile = vm::saveProfile,
                             onLlm = vm::saveLlm,

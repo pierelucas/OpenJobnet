@@ -44,6 +44,8 @@ import de.pierelucas.openjobnet.letter.LlmProviders
 import de.pierelucas.openjobnet.local.SendLimits
 import de.pierelucas.openjobnet.session.Accent
 import de.pierelucas.openjobnet.session.ApplicantProfile
+import de.pierelucas.openjobnet.session.LetterAccent
+import de.pierelucas.openjobnet.session.LetterFont
 import de.pierelucas.openjobnet.session.LetterTemplate
 import de.pierelucas.openjobnet.session.SmtpSecurity
 import de.pierelucas.openjobnet.session.ThemeMode
@@ -57,6 +59,9 @@ fun SettingsScreen(
     themeMode: ThemeMode,
     accent: Accent,
     letterTemplate: LetterTemplate,
+    letterAccent: LetterAccent,
+    letterFont: LetterFont,
+    settingsPage: String?,
     defaultStyle: WritingStyle?,
     profile: ApplicantProfile,
     llmConfigured: Boolean,
@@ -81,7 +86,10 @@ fun SettingsScreen(
     onTheme: (ThemeMode) -> Unit,
     onAccent: (Accent) -> Unit,
     onTemplate: (LetterTemplate) -> Unit,
-    onPreviewTemplate: (LetterTemplate) -> Unit,
+    onPreviewTemplate: () -> Unit,
+    onLetterAccent: (LetterAccent) -> Unit,
+    onLetterFont: (LetterFont) -> Unit,
+    onSettingsPage: (String?) -> Unit,
     onDefaultStyle: (WritingStyle?) -> Unit,
     onProfile: (String, String, String, String, String, String, String, String, String) -> Unit,
     onLlm: (String, String, String) -> Unit,
@@ -149,6 +157,20 @@ fun SettingsScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp),
         ) {
+        when (settingsPage) {
+            null -> {
+                SettingsOverview(
+                    summaries = listOf(
+                        SettingsPages.PROFILE to (if (profile.name.isBlank()) "Name und Adresse fehlen noch" else profile.name),
+                        SettingsPages.LETTER to ((defaultStyle?.label ?: "Automatisch") + " · " + letterTemplate.label),
+                        SettingsPages.LLM to (if (llmConfigured) "Konfiguriert" else "Optional, ohne KI gilt die lokale Vorlage"),
+                        SettingsPages.SEND to (if (smtpConfigured) "SMTP konfiguriert" else "SMTP fehlt, nötig zum Senden"),
+                        SettingsPages.APP to "",
+                    ),
+                    onOpen = onSettingsPage,
+                )
+            }
+            SettingsPages.PROFILE -> {
         Section("Profil")
         OutlinedTextField(
             value = name,
@@ -232,7 +254,53 @@ fun SettingsScreen(
             modifier = Modifier.fillMaxWidth(),
         ) { Text("Profil speichern") }
 
+            }
+            SettingsPages.LETTER -> {
+        Section("Textvariante")
+        StyleDropdown(selected = defaultStyle, allowAuto = true, onSelect = onDefaultStyle)
+        Text(
+            defaultStyle?.hint
+                ?: "Wählt je Stelle: Ausbildung, Aushilfe/Minijob oder Quereinstieg am Titel erkannt, sonst Standard",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         Spacer(Modifier.height(18.dp))
+        Section("PDF-Layout")
+        LetterLayoutPicker(selected = letterTemplate, accent = letterAccent, onSelect = onTemplate)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            letterTemplate.hint,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(14.dp))
+        Text("Farbe", style = MaterialTheme.typography.labelMedium)
+        if (letterTemplate == LetterTemplate.DinA || letterTemplate == LetterTemplate.DinB) {
+            Text(
+                "Die DIN-Formen bleiben schwarz. Die Farbe gilt für Modern, Klassisch, Minimal, Seitenleiste.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            AccentDots(selected = letterAccent, onSelect = onLetterAccent)
+        }
+        Spacer(Modifier.height(10.dp))
+        Text("Schrift", style = MaterialTheme.typography.labelMedium)
+        FontChips(selected = letterFont, onSelect = onLetterFont)
+        Text(
+            "Android-Systemschriften (Roboto, Noto Serif). Automatisch: Klassisch mit Serif, sonst serifenlos.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(14.dp))
+        Button(onClick = onPreviewTemplate, modifier = Modifier.fillMaxWidth()) { Text("Vorschau") }
+        Text(
+            "Zeigt Layout, Farbe, Schrift und Textvariante mit Beispieldaten. Unterschrift und Foto aus den Dokumenten erscheinen, falls vorhanden.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+            }
+            SettingsPages.LLM -> {
         Section("KI zum Schreiben (LLM)")
         Text(
             if (llmConfigured) "Konfiguriert. Ohne LLM wird eine lokale Vorlage verwendet."
@@ -348,7 +416,8 @@ fun SettingsScreen(
             )
         }
 
-        Spacer(Modifier.height(18.dp))
+            }
+            SettingsPages.SEND -> {
         Section("SMTP")
         Text(
             (if (smtpConfigured) "Konfiguriert. Versand läuft direkt vom Gerät. "
@@ -519,7 +588,8 @@ fun SettingsScreen(
             ) { Text("Standard") }
         }
 
-        Spacer(Modifier.height(18.dp))
+            }
+            else -> {
         Section("Sprache und Hinweise")
         Text("Sprache der Jobnet-Daten", style = MaterialTheme.typography.labelMedium)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -581,34 +651,7 @@ fun SettingsScreen(
                 )
             }
         }
-        Spacer(Modifier.height(8.dp))
-        Text("Anschreiben-Variante", style = MaterialTheme.typography.labelMedium)
-        StyleDropdown(selected = defaultStyle, allowAuto = true, onSelect = onDefaultStyle)
-        Text(
-            defaultStyle?.hint
-                ?: "Wählt je Stelle: Ausbildung, Aushilfe/Minijob oder Quereinstieg am Titel erkannt, sonst Standard",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(12.dp))
-        Text("Briefvorlage", style = MaterialTheme.typography.labelMedium)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            LetterTemplate.entries.forEach { template ->
-                FilterChip(
-                    selected = letterTemplate == template,
-                    onClick = { onTemplate(template) },
-                    label = { Text(template.label) },
-                )
             }
-        }
-        Text(
-            letterTemplate.hint,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(8.dp))
-        OutlinedButton(onClick = { onPreviewTemplate(letterTemplate) }) {
-            Text("Vorschau")
         }
 
         Spacer(Modifier.height(18.dp))
@@ -625,4 +668,64 @@ private fun Section(title: String) {
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier.padding(bottom = 8.dp),
     )
+}
+
+/** Keys of the settings sub pages. The open page lives in the view model so the top bar can go back one level. */
+object SettingsPages {
+    const val PROFILE = "profile"
+    const val LETTER = "letter"
+    const val LLM = "llm"
+    const val SEND = "send"
+    const val APP = "app"
+
+    fun title(key: String?): String = when (key) {
+        PROFILE -> "Profil"
+        LETTER -> "Anschreiben"
+        LLM -> "KI zum Schreiben"
+        SEND -> "Versand"
+        APP -> "App"
+        else -> "Einstellungen"
+    }
+
+    fun subtitle(key: String): String = when (key) {
+        PROFILE -> "Absender und Angaben für den Brief"
+        LETTER -> "Textvariante, PDF-Layout, Farbe, Schrift"
+        LLM -> "Anbieter, Modell, API-Key"
+        SEND -> "SMTP und Sammelversand"
+        APP -> "Sprache, Hinweise, Darstellung"
+        else -> ""
+    }
+}
+
+@Composable
+private fun SettingsOverview(summaries: List<Pair<String, String>>, onOpen: (String?) -> Unit) {
+    summaries.forEach { (key, summary) ->
+        Card(
+            onClick = { onOpen(key) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 5.dp),
+            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        ) {
+            Row(
+                Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(SettingsPages.title(key), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        SettingsPages.subtitle(key),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (summary.isNotBlank()) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(summary, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                    }
+                }
+                Text("›", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
 }

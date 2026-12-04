@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import de.pierelucas.openjobnet.EditorState
 import de.pierelucas.openjobnet.local.CoverDraft
 import de.pierelucas.openjobnet.local.DocCategory
+import de.pierelucas.openjobnet.local.DocKind
 import de.pierelucas.openjobnet.local.DraftKind
 import de.pierelucas.openjobnet.local.DraftStatus
 import de.pierelucas.openjobnet.local.JOBNET_CV_ID
@@ -282,7 +283,7 @@ fun DraftEditorScreen(
             enabled = !readOnly,
             onToggle = { onToggleAttachment(JOBNET_CV_ID) },
         )
-        documents.forEach { document ->
+        documents.filter { it.kind != DocKind.Unterschrift }.forEach { document ->
             AttachmentRow(
                 label = if (document.category == DocCategory.Other) {
                     "${document.name} · ${document.kind.label}"

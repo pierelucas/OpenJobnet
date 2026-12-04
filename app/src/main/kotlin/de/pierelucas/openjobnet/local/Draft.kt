@@ -20,6 +20,8 @@ enum class DocKind(val label: String) {
     Zeugnis("Zeugnis"),
     Zertifikat("Zertifikat"),
     Foto("Bewerbungsfoto"),
+    /** Image of a handwritten signature for the cover letter PDF. Never offered as an attachment. */
+    Unterschrift("Unterschrift (Bild)"),
     Arbeitsprobe("Arbeitsprobe"),
     Sonstiges("Sonstiges"),
 }

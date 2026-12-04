@@ -45,7 +45,11 @@ import de.pierelucas.openjobnet.mail.SmtpConfig
 import de.pierelucas.openjobnet.mail.SmtpSender
 import de.pierelucas.openjobnet.session.Accent
 import de.pierelucas.openjobnet.session.ApplicantProfile
+import de.pierelucas.openjobnet.session.LetterAccent
+import de.pierelucas.openjobnet.session.LetterFont
 import de.pierelucas.openjobnet.session.LetterTemplate
+import de.pierelucas.openjobnet.session.PdfStyle
+import de.pierelucas.openjobnet.letter.LetterAssets
 import de.pierelucas.openjobnet.session.SecretStore
 import de.pierelucas.openjobnet.session.Session
 import de.pierelucas.openjobnet.session.SettingsStore
@@ -185,6 +189,10 @@ data class UiState(
     val themeMode: ThemeMode = ThemeMode.System,
     val accent: Accent = Accent.Green,
     val letterTemplate: LetterTemplate = LetterTemplate.DinB,
+    val letterAccent: LetterAccent = LetterAccent.Graphite,
+    /** Open sub page of the settings (see SettingsPage), null = overview. */
+    val settingsPage: String? = null,
+    val letterFont: LetterFont = LetterFont.Auto,
     /** null = automatic by job type. */
     val defaultStyle: WritingStyle? = null,
     val profile: ApplicantProfile = ApplicantProfile("", "", "", "", "", "", ""),
@@ -277,6 +285,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             themeMode = settings.themeMode,
             accent = settings.accent,
             letterTemplate = settings.letterTemplate,
+            letterAccent = settings.letterAccent,
+            letterFont = settings.letterFont,
             defaultStyle = settings.defaultStyle,
             profile = settings.profile(),
             defaultAttachmentIds = settings.defaultAttachmentIds,
@@ -436,6 +446,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun back() {
         val current = _state.value.route
+        if (current == Route.Settings && _state.value.settingsPage != null) {
+            _state.update { it.copy(settingsPage = null) }
+            return
+        }
         if (current is Route.DraftDetail) saveEditor()
         _state.update { value ->
             if (value.backStack.isNotEmpty()) {
@@ -447,6 +461,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
+
+    fun openSettingsPage(page: String?) = _state.update { it.copy(settingsPage = page) }
 
     fun setQuery(query: String) = _state.update { it.copy(jobQuery = query) }
 
@@ -538,6 +554,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         themeMode = settings.themeMode,
         accent = settings.accent,
         letterTemplate = settings.letterTemplate,
+        letterAccent = settings.letterAccent,
+        letterFont = settings.letterFont,
         profile = settings.profile(),
         defaultAttachmentIds = settings.defaultAttachmentIds,
         llmConfigured = llmConfig().configured,
@@ -2031,12 +2049,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                                 ExportService.pdfBytes(
                                     settings.profile(),
                                     drafts.first(),
-                                    settings.letterTemplate,
+                                    settings.pdfStyle(),
                                     attachmentNames(drafts.first().attachmentIds),
+                                    letterAssets(),
                                 ),
                             )
                         } else {
-                            ExportService.writeZip(out, drafts, settings.profile(), settings.letterTemplate) {
+                            ExportService.writeZip(out, drafts, settings.profile(), settings.pdfStyle(), letterAssets()) {
                                 attachmentNames(it.attachmentIds)
                             }
                         }
@@ -2097,9 +2116,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         DinLetter.render(
                             settings.profile(),
                             draft,
-                            settings.letterTemplate,
+                            settings.pdfStyle(),
                             it,
                             attachmentNames,
+                            letterAssets(),
                         )
                     }
                     if (!temp.renameTo(file)) {
@@ -2279,7 +2299,30 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(letterTemplate = template) }
     }
 
-    fun previewTemplate(template: LetterTemplate) {
+    fun setLetterAccent(accent: LetterAccent) {
+        settings.letterAccent = accent
+        _state.update { it.copy(letterAccent = accent) }
+    }
+
+    fun setLetterFont(font: LetterFont) {
+        settings.letterFont = font
+        _state.update { it.copy(letterFont = font) }
+    }
+
+    /** Photo ("Bewerbungsfoto") and signature images from the local documents, if any. Call off the main thread. */
+    private fun letterAssets(): LetterAssets {
+        val documents = _state.value.documents
+        fun image(kind: DocKind): ByteArray? = documents
+            .lastOrNull { it.category == DocCategory.Other && it.kind == kind && it.mime.startsWith("image/") }
+            ?.let { documentStore.bytesFor(it) }
+        return LetterAssets(
+            photo = LetterAssets.decode(image(DocKind.Foto)),
+            signature = LetterAssets.decode(image(DocKind.Unterschrift), maxEdge = 700),
+        )
+    }
+
+    /** Preview of the chosen PDF layout with the chosen text variant and demo data (the profile fills in). */
+    fun previewLetterLayout() {
         viewModelScope.launch {
             _state.update { it.copy(busy = true, error = null) }
             runCatching {
@@ -2296,28 +2339,25 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                             "Ich habe drei Jahre in einer Großküche gearbeitet und kenne Hygiene- und Zeitabläufe."
                         },
                     )
-                    val sampleJob = JobSnapshot(
-                        id = 0,
-                        title = "Küchenhilfe (m/w/d)",
-                        company = "Muster GmbH\nPersonalabteilung\n32423 Minden",
-                        location = "Minden",
-                    )
+                    val variant = settings.defaultStyle ?: WritingStyle.Standard
+                    val sampleJob = LetterTemplates.sampleJob(variant)
                     val draft = CoverDraft(
                         id = "template-preview",
                         job = sampleJob,
                         recipient = "bewerbung@example.de",
-                        subject = "Bewerbung als Küchenhilfe",
-                        letterText = LetterTemplates.letter(WritingStyle.Standard, sampleProfile, sampleJob),
+                        subject = LetterTemplates.subject(sampleJob),
+                        letterText = LetterTemplates.letter(variant, sampleProfile, sampleJob),
                     )
                     val dir = File(getApplication<Application>().cacheDir, "exports").apply { mkdirs() }
-                    val file = File(dir, "template-${template.name}.pdf")
+                    val file = File(dir, "template-preview.pdf")
                     file.outputStream().use {
                         DinLetter.render(
                             sampleProfile,
                             draft,
-                            template,
+                            settings.pdfStyle(),
                             it,
                             listOf("Lebenslauf.pdf", "Zeugnis.pdf"),
+                            letterAssets(),
                         )
                     }
                     file
@@ -2498,8 +2538,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val letterPdf = ExportService.pdfBytes(
                 profile,
                 draft,
-                settings.letterTemplate,
+                settings.pdfStyle(),
                 extras.map { it.first },
+                letterAssets(),
             )
             val attachments = mutableListOf(
                 MailAttachment(ExportService.fileName(draft, "pdf"), "application/pdf", letterPdf),

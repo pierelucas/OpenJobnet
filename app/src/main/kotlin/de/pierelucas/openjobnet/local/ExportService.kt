@@ -1,9 +1,10 @@
 package de.pierelucas.openjobnet.local
 
 import de.pierelucas.openjobnet.letter.DinLetter
+import de.pierelucas.openjobnet.letter.LetterAssets
 import de.pierelucas.openjobnet.letter.ResumePdf
 import de.pierelucas.openjobnet.session.ApplicantProfile
-import de.pierelucas.openjobnet.session.LetterTemplate
+import de.pierelucas.openjobnet.session.PdfStyle
 import kotlinx.serialization.json.JsonObject
 import java.io.ByteArrayOutputStream
 import java.io.OutputStream
@@ -17,11 +18,12 @@ object ExportService {
     fun pdfBytes(
         profile: ApplicantProfile,
         draft: CoverDraft,
-        template: LetterTemplate,
+        style: PdfStyle,
         attachmentNames: List<String> = emptyList(),
+        assets: LetterAssets = LetterAssets.None,
     ): ByteArray {
         val out = ByteArrayOutputStream()
-        DinLetter.render(profile, draft, template, out, attachmentNames)
+        DinLetter.render(profile, draft, style, out, attachmentNames, assets)
         return out.toByteArray()
     }
 
@@ -43,7 +45,8 @@ object ExportService {
         out: OutputStream,
         drafts: List<CoverDraft>,
         profile: ApplicantProfile,
-        template: LetterTemplate,
+        style: PdfStyle,
+        assets: LetterAssets = LetterAssets.None,
         attachmentNames: (CoverDraft) -> List<String> = { emptyList() },
     ) {
         ZipOutputStream(out.buffered()).use { zip ->
@@ -57,7 +60,7 @@ object ExportService {
                 }
                 zip.putNextEntry(ZipEntry("$name.pdf"))
                 // Same "Anlagen" block as the single PDF export and the sent mail.
-                zip.write(pdfBytes(profile, draft, template, attachmentNames(draft)))
+                zip.write(pdfBytes(profile, draft, style, attachmentNames(draft), assets))
                 zip.closeEntry()
 
                 zip.putNextEntry(ZipEntry("$name.txt"))

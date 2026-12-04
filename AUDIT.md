@@ -257,3 +257,86 @@ Einstellungen: neue Profilfelder, Dropdown mit sieben Einträgen (Automatisch + 
 2. Ansprechpartner-Erkennung ist bewusst konservativ; bei Zweifel neutrale Anrede.
 3. „Guten Tag,“ für Kurz & modern und Aushilfe akzeptabel oder lieber immer „Sehr geehrte Damen und Herren“?
 4. Initiativbewerbung nicht aufgenommen (Jobnet-Stellen sind immer konkrete Anzeigen).
+
+## Runde 5: PDF-Layouts, DIN 5008 Form A/B und Einstellungen (t192u)
+
+### Vorher
+
+- `DinLetter.kt` kannte drei Vorlagen (Standard, FormB, Compact) mit festen Ablageorten; Form A fehlte, Form B war nur angenähert (Zusatzzone aus 5 × 4,23 mm statt 17,7 mm, kein Informationsblock, keine Folgeseiten-Kopfzeile). Seitenumbruch rein zeilenweise, lange Firmenzeilen wurden abgeschnitten, Foto und Unterschrift gab es nicht.
+- Einstellungen: eine lange Seite mit allen Feldern, Vorlagen-Chips in der Mitte.
+
+### Neu: sieben Layouts (`LetterTemplate`, Enum-Namen unverändert bzw. ergänzt)
+
+| Layout (Enum) | Beschreibung |
+|---|---|
+| DIN 5008 Form B (`DinB`, Standard) | tiefgestelltes Anschriftfeld, Briefkopf 45 mm, Info-Block ab 50 mm, schwarz, Roboto |
+| DIN 5008 Form A (`DinA`) | hochgestelltes Anschriftfeld, Briefkopf 27 mm, Info-Block ab 32 mm |
+| Modern (`ModernBar`) | getönte Kopfleiste mit Name in Akzentfarbe, Akzentlinie, Anschrift bei 50 mm |
+| Klassisch (`ModernCenter`) | zentrierter Kopf in Serif (Noto Serif, OFL), Akzentlinie |
+| Minimal (`Minimal`) | kleiner Name oben links, viel Weißraum, 10,5 pt, Zeilenabstand 1,35 |
+| Seitenleiste (`Sidebar`) | getönte Spalte links (58 mm) mit Foto (falls vorhanden), Name und Kontaktblock, Datum oben rechts; auf Folgeseiten kleine Namensleiste |
+| Kompakt (`Compact`) | schmale Ränder (20/18/16 mm), Absender als eine Zeile, für lange Briefe |
+
+Optional: Akzentfarbe (5 Töne: Graphit, Blau, Grün, Bordeaux, Petrol; Standard Graphit = alter Look) und Schrift (Automatisch/Serifenlos/Serif). Beides wirkt nur auf die eigenen Designs, die DIN-Formen bleiben schwarz. Schriften sind ausschließlich Android-Systemschriften (Roboto: Apache 2.0, Noto Serif: OFL), keine neuen Abhängigkeiten.
+
+### DIN-Konformität (DIN 5008:2020, rein berechnet in `letter/LetterGeometry.kt`, durch `LetterGeometryTest` abgesichert)
+
+| Maß | Form A | Form B |
+|---|---|---|
+| Briefkopf-Höhe / Anschriftfeld oben | 27 mm | 45 mm |
+| Anschriftfeld (B × H) | 85 × 40 mm | 85 × 45 mm |
+| Zusatz-/Vermerkzone | 12,7 mm (Rücksendeangabe 8 pt, unterstrichen) | 17,7 mm |
+| Anschriftzone | 27,3 mm, bis 6 Zeilen à 4,23 mm | 27,3 mm |
+| Info-Block (Datum, Telefon, E-Mail, Anzeige-ID) | ab 32 mm, x = 125 mm, max. 75 mm breit | ab 50 mm, gleiche x/Breite |
+| Falzmarken | 87 mm / 192 mm (5 mm lang) | 105 mm / 210 mm |
+| Lochmarke | 148,5 mm, 4 mm | 148,5 mm, 4 mm |
+| Betreff (ohne „Betreff:“, fett) | 80,46 mm | 98,46 mm (zwei Leerzeilen unter Feld/Info-Block) |
+| Rand links / rechts | 25 / 20 mm (Anschriftfeld ab 20 mm, Text ab 25 mm) | wie A |
+
+Das Bezugszeichenzeilen-Feld entfällt seit 2020; das Datum steht im Info-Block. Seitenumbruch (`Paginator`): gierig, Witwen/Waisen (2 Zeilen), Betreff/Anrede bleiben beim Text, Schlussblock (Gruß, Unterschrift, Anlagen) wird nicht getrennt, Platz vor Blöcken entfällt am Seitenanfang. Folgeseiten: Rand oben 25 mm, graue Kopfzeile „Name · Betreff · Seite X von N“, Falz-/Lochmarken auf jeder Seite. Fenster-Eignung: DL/C6/5 mit Form A/B passend zur Fensterlage; C5 ebenfalls (Lochmarke 148,5 mm = Mittelfalz). Das Layout „Seitenleiste“ ist nicht fensterkompatibel.
+
+### Neu: Einstellungsstruktur
+
+Übersicht mit fünf Karten (Titel, Untertitel, Kurzstatus), jede öffnet eine Unterseite; Systemzurück und Pfeil gehen erst zur Übersicht, dann hinaus (`UiState.settingsPage`):
+
+1. **Profil**: Absender, Adresse, Kontakt, Eintritt/Gehalt (auch Basis für den Brief).
+2. **Anschreiben**: Textvariante (Dropdown), PDF-Layout (Thumbnail-Karten, 3 pro Zeile, Schemazeichnung per Compose-Canvas), Farbe (Punkte, nur bei eigenen Designs), Schrift (Chips), Button „Vorschau“.
+3. **KI zum Schreiben**: LLM-Konfiguration.
+4. **Versand**: SMTP und Sammelversand.
+5. **App**: Sprache, Hinweise, Darstellung.
+
+Keine Funktion entfernt. Die Vorschau rendert den echten PDF-Pfad mit Beispieldaten, dem gewählten Layout, Akzent, Schrift **und** der gewählten Textvariante (Automatisch → Standard) samt Foto/Unterschrift, falls vorhanden.
+
+### Weitere Änderungen
+
+- Neue Dokumentart `Unterschrift (Bild)` (am Ende des Enums, rückwärtskompatibel); das neueste Dokument dieser Art wird in allen Layouts unter den Gruß gesetzt, das neueste `Foto` erscheint im Layout Seitenleiste. Unterschrift ist aus der Anlagenauswahl ausgeblendet.
+- Info-Block und Empfängeranschrift: fehlende Felder entfallen ohne Lücke („Unternehmen“ als Rückfall, Ort wird ergänzt, wenn er in der Firmenzeile fehlt, lange Zeilen werden umbrochen oder verkleinert, nie die Straße gestrichen). Anlagenliste: Überschrift „Anlagen“, ein Dateiname pro Zeile.
+- Export (Einzel-PDF, ZIP, Vorschau, Versand) nutzt überall `settings.pdfStyle()` + `letterAssets()`.
+
+### Kompatibilität
+
+Gespeicherte Werte sind Enum-Namen. `LetterTemplate.parse` kennt die alten Schlüssel (Standard/FormB → DinB, Compact → Compact), unbekannte oder fehlende Werte ergeben DinB; Akzent/Schrift fehlen → Graphit/Automatisch. Bestehende Entwürfe sind unverändert (`drafts.json` unberührt) und exportieren mit dem gewählten Layout. Hinweis: Die Layouts „Modern“ und „Klassisch“ (früher `ModernBar`/`ModernCenter` als Chips) sehen jetzt anders aus (Leiste getönt bzw. Serif).
+
+### Tests und Lint
+
+133 Unit-Tests, 0 Fehler (neu: `LetterGeometryTest` Maße in mm/pt für Form A und B, Betreffposition, Ränder, Falz-/Lochmarken, Fenster-Lage; `PaginatorTest` 10 Fälle inkl. Witwen/Waisen, überlange Blöcke, Folgeseiten; `LetterLinesTest` Fallbacks für leere Felder, Info-Block, Schlussblock; `PdfStyleTest` Migration alter Einstellungen, Paletten, Schrift-Auto, sieben Layouts, `DocKind`-Kompatibilität, `sampleJob`). Lint: 0 Errors, 27 Warnings (24 bisherige + 3 Stil-Hinweise „UseKtx“ in `DinLetter.kt`).
+
+### Gerätetest (Pixel 6a, Testmodus `demo.flag`, nur Demo-Daten)
+
+Beispiel-PDFs je Layout (lang = 2 Seiten, kurz, lange Namen; mit Foto und Unterschrift) in `~/openjobnet-audit/pdf/`, PNG-Renderings (pdftoppm, 70 dpi) in `~/openjobnet-audit/pdf/png/`, Einstellungs-Screenshots (nur Demo-Daten) in `~/openjobnet-audit/pdf/ui/`. Zusätzlich Akzent-/Schrift-Varianten (`ModernBar-Bordeaux-Serif`, `Minimal-Teal`, `Sidebar-Green`) und Randfälle (`empty-*` = leeres Profil ohne Foto/Unterschrift, `longname-*` = sehr langer Absendername).
+
+Geprüft: Übersicht und alle fünf Unterseiten, Layoutwahl, Farb- und Schriftwahl, Vorschau (Layout, Akzent, Textvariante „Ausbildung“ korrekt gekoppelt, mit Foto und Unterschrift), Rücksprung Unterseite → Übersicht → Stellenliste, PDF-Vorschau im Editor je Layout. Export über den Android-Speicherdialog: Einzel-PDF ist byte-identisch zur Editor-Vorschau (`pdf/export-test/single-export.pdf`), „Alle als ZIP“ enthält je Entwurf PDF + TXT und `index.csv` (`pdf/export-test/export.zip`); die dabei auf dem Gerät unter Downloads angelegten Testdateien wurden wieder gelöscht (vorhandene Dateien dort unberührt).
+
+Nachgebessert während des Tests: Empfängerblock der eigenen Designs bricht sehr lange Firmenzeilen jetzt bis zu 7 Zeilen um, statt die erste Zeile mit „…“ zu kürzen; Übersichtskarte „App“ ohne doppelte Zeile.
+
+Wiederherstellung: Daten aus `bak5` zurückgespielt, Demo-Dokumente und `demo.flag` entfernt, SHA-256 identisch (drafts `f5b87778…dc11`, documents `4f53cda1…b945`, settings `f0376397…029d`); Start im echten Modus ohne Absturz, Migration bestätigt (gespeichertes Layout „Modern“ bleibt gewählt, Hashes danach unverändert).
+
+### Offen nach Runde 5
+
+1. Sieben Layouts (je Einstellungsseite ein Raster) behalten oder auf fünf reduzieren (z. B. ohne Kompakt und Minimal)?
+2. Foto nur im Layout Seitenleiste, Unterschrift in allen Layouts über neue Dokumentart „Unterschrift (Bild)“: so gewünscht?
+3. „Ihre Anzeige: Jobnet, ID n“ im Info-Block der DIN-Formen nur, wenn eine ID vorliegt; passt das?
+4. Layout „Seitenleiste“ ist nicht fensterumschlagtauglich (Hinweis steht in der App).
+5. Kein eigenes C5-Layout; Falzmarken gelten für DL/C6/5 (Z-Falz), bei C5 dient die Lochmarke 148,5 mm als Mittelfalz.
+6. Layouts „Modern“ und „Klassisch“ sehen gegenüber früher anders aus (getönte Leiste, Serif).
+7. Drei Lint-Stilhinweise „UseKtx“ in `DinLetter.kt` (bewusst nicht per Baseline versteckt).

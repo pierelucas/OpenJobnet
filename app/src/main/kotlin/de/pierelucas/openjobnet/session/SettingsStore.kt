@@ -8,12 +8,28 @@ enum class ThemeMode { System, Light, Dark }
 
 enum class Accent { Green, Blue }
 
-enum class LetterTemplate(val label: String, val hint: String) {
-    DinB("DIN 5008 Form B", "45 mm Kopf, Standard für Bewerbungen"),
-    DinA("DIN 5008 Form A", "27 mm Kopf, mehr Platz für den Text"),
-    ModernCenter("Modern zentriert", "Name und Kontakt zentriert, Linie darunter"),
-    ModernBar("Modern Kontaktleiste", "Name, Telefon und E-Mail in einer Leiste"),
-    Compact("Kompakt", "Schmale Ränder für lange Anschreiben"),
+/**
+ * PDF layouts of the cover letter. The enum names are stored in the settings, so the five
+ * original names stay: [ModernBar] is now "Modern", [ModernCenter] is now "Klassisch".
+ * [serif] is the typeface a layout uses when the font setting is "Automatisch".
+ */
+enum class LetterTemplate(val label: String, val hint: String, val serif: Boolean = false) {
+    DinB(
+        "DIN 5008 Form B",
+        "Tiefgestelltes Anschriftfeld (45 mm), Informationsblock, Falz- und Lochmarken. Passt in DL- und C6/5-Fenster.",
+    ),
+    DinA(
+        "DIN 5008 Form A",
+        "Hochgestelltes Anschriftfeld (27 mm), kleiner Briefkopf, mehr Platz für den Text. Passt in DL- und C6/5-Fenster.",
+    ),
+    ModernBar("Modern", "Heller Kopfbereich in der Akzentfarbe mit Name und Kontakt, Adressfeld wie bei Fensterumschlägen."),
+    ModernCenter("Klassisch", "Zentrierter Briefkopf mit Serifenschrift und feiner Linie.", serif = true),
+    Minimal("Minimal", "Kleiner Absender oben links, keine Linien, viel Weißraum."),
+    Sidebar(
+        "Seitenleiste",
+        "Spalte links mit Foto (falls unter Dokumente als Bewerbungsfoto vorhanden), Name und Kontaktdaten. Nicht für Fensterumschläge.",
+    ),
+    Compact("Kompakt", "Schmale Ränder und einzeiliger Kopf für lange Anschreiben."),
     ;
 
     companion object {
@@ -24,7 +40,58 @@ enum class LetterTemplate(val label: String, val hint: String) {
             "Compact" -> Compact
             else -> DinB
         }
+
+        /** [stored] is the current key, [legacy] the pre-template "din_layout" key. Unknown values: Form B. */
+        fun parse(stored: String?, legacy: String?): LetterTemplate =
+            if (stored != null) {
+                entries.firstOrNull { it.name == stored } ?: DinB
+            } else {
+                fromLegacy(legacy)
+            }
     }
+}
+
+/** Small accent palette for the own designs. [rgb] is 0xRRGGBB. Graphit is the default and looks like the old grey. */
+enum class LetterAccent(val label: String, val rgb: Int) {
+    Graphite("Graphit", 0x2B2F33),
+    Blue("Blau", 0x1F4E8C),
+    Green("Grün", 0x2E6B4F),
+    Bordeaux("Bordeaux", 0x7A1F36),
+    Teal("Petrol", 0x0F6B73),
+    ;
+
+    companion object {
+        fun parse(value: String?): LetterAccent = entries.firstOrNull { it.name == value } ?: Graphite
+    }
+}
+
+/**
+ * Typeface of the PDF. Only fonts that ship with Android are used (Roboto and Noto Serif,
+ * both under open licences), nothing is embedded from outside.
+ */
+enum class LetterFont(val label: String) {
+    Auto("Automatisch"),
+    Sans("Serifenlos"),
+    Serif("Serif"),
+    ;
+
+    companion object {
+        fun parse(value: String?): LetterFont = entries.firstOrNull { it.name == value } ?: Auto
+    }
+}
+
+/** Everything the PDF renderer needs to know about the look. Defaults equal "nothing chosen yet". */
+data class PdfStyle(
+    val template: LetterTemplate = LetterTemplate.DinB,
+    val accent: LetterAccent = LetterAccent.Graphite,
+    val font: LetterFont = LetterFont.Auto,
+) {
+    val useSerif: Boolean
+        get() = when (font) {
+            LetterFont.Auto -> template.serif
+            LetterFont.Sans -> false
+            LetterFont.Serif -> true
+        }
 }
 
 enum class SmtpSecurity { Ssl, StartTls, None }
@@ -110,14 +177,22 @@ class SettingsStore(context: Context) {
     var letterTemplate: LetterTemplate
         get() {
             val stored = prefs.getString(KEY_TEMPLATE, null)
-            if (stored != null) {
-                return runCatching { LetterTemplate.valueOf(stored) }.getOrDefault(LetterTemplate.DinB)
-            }
-            val migrated = LetterTemplate.fromLegacy(prefs.getString(KEY_DIN_LEGACY, null))
-            prefs.edit { putString(KEY_TEMPLATE, migrated.name) }
-            return migrated
+            val legacy = prefs.getString(KEY_DIN_LEGACY, null)
+            val parsed = LetterTemplate.parse(stored, legacy)
+            if (stored == null) prefs.edit { putString(KEY_TEMPLATE, parsed.name) }
+            return parsed
         }
         set(value) = prefs.edit { putString(KEY_TEMPLATE, value.name) }
+
+    var letterAccent: LetterAccent
+        get() = LetterAccent.parse(prefs.getString(KEY_PDF_ACCENT, null))
+        set(value) = prefs.edit { putString(KEY_PDF_ACCENT, value.name) }
+
+    var letterFont: LetterFont
+        get() = LetterFont.parse(prefs.getString(KEY_PDF_FONT, null))
+        set(value) = prefs.edit { putString(KEY_PDF_FONT, value.name) }
+
+    fun pdfStyle(): PdfStyle = PdfStyle(letterTemplate, letterAccent, letterFont)
 
     /** null = automatic (by job type, otherwise Standard). */
     var defaultStyle: WritingStyle?
@@ -245,6 +320,8 @@ class SettingsStore(context: Context) {
         private const val KEY_THEME = "theme_mode"
         private const val KEY_ACCENT = "accent"
         private const val KEY_TEMPLATE = "letter_template"
+        private const val KEY_PDF_ACCENT = "letter_pdf_accent"
+        private const val KEY_PDF_FONT = "letter_pdf_font"
         private const val KEY_DIN_LEGACY = "din_layout"
         private const val KEY_NAME = "profile_name"
         private const val KEY_STREET = "profile_street"
