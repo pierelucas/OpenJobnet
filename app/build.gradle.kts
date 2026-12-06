@@ -16,11 +16,42 @@ android {
         versionName = "0.1.0"
     }
 
+    // Release-Signatur: Werte kommen aus ~/.gradle/gradle.properties (nie aus dem Repo).
+    // Fehlen sie, wird die Release-APK unsigniert gebaut.
+    val releaseStore = providers.gradleProperty("OPENJOBNET_KEYSTORE").orNull
+    signingConfigs {
+        if (releaseStore != null) {
+            create("release") {
+                storeFile = file(releaseStore)
+                storePassword = providers.gradleProperty("OPENJOBNET_KEYSTORE_PASSWORD").get()
+                keyAlias = providers.gradleProperty("OPENJOBNET_KEY_ALIAS").get()
+                keyPassword = providers.gradleProperty("OPENJOBNET_KEY_PASSWORD").get()
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
+    }
+
     buildTypes {
         release {
+            if (releaseStore != null) signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+        // Temporary smoke-test variant: same R8 as release, own applicationId, debug-signed.
+        // Enabled only with -Popenjobnet.releaseTest=true so a normal assembleRelease is unchanged.
+        if (providers.gradleProperty("openjobnet.releaseTest").orNull == "true") {
+            create("releaseTest") {
+                initWith(getByName("release"))
+                applicationIdSuffix = ".releasetest"
+                versionNameSuffix = "-releasetest"
+                signingConfig = signingConfigs.getByName("debug")
+                isDebuggable = true // so files/demo.flag is honored (BuildConfig.DEBUG)
+                isMinifyEnabled = true
+                isShrinkResources = true
+                matchingFallbacks += "release"
+            }
         }
     }
 

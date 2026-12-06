@@ -14,3 +14,9 @@
 -dontwarn javax.mail.**
 -dontwarn com.sun.mail.**
 -dontwarn javax.activation.**
+
+# Tink (via security-crypto) references errorprone annotations that are compile-only.
+-dontwarn com.google.errorprone.annotations.CanIgnoreReturnValue
+-dontwarn com.google.errorprone.annotations.CheckReturnValue
+-dontwarn com.google.errorprone.annotations.Immutable
+-dontwarn com.google.errorprone.annotations.RestrictedApi
