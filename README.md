@@ -9,8 +9,10 @@ Stellen lesen, Anschreiben erzeugen, als PDF setzen und selbst versenden.
 [![minSdk](https://img.shields.io/badge/minSdk-29-202124)](app/build.gradle.kts)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?logo=jetpackcompose&logoColor=white)](https://developer.android.com/jetpack/compose)
-[![Version](https://img.shields.io/badge/version-0.1.0-1C1F23)](app/build.gradle.kts)
+[![Release](https://img.shields.io/github/v/release/pierelucas/OpenJobnet?label=Release&color=1C1F23)](https://github.com/pierelucas/OpenJobnet/releases/latest)
 [![Lizenz](https://img.shields.io/badge/Lizenz-MIT-yellow)](LICENSE)
+
+<a href="https://github.com/pierelucas/OpenJobnet/releases/latest"><img src="https://img.shields.io/badge/APK%20herunterladen-neueste%20Version-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="APK herunterladen" /></a>
 
 Deutsch · hell oder dunkel · Akzent Grün oder Blau
 
@@ -91,6 +93,14 @@ Jobnet-API  →  Stellenliste  →  Anschreiben  →  PDF  →  SMTP
 Dateien bleiben im App-Speicher. Zugangstoken, SMTP-Passwort und KI-Schlüssel liegen in verschlüsselten Einstellungen (`EncryptedSharedPreferences`), sind von Sicherung und Gerätewechsel ausgeschlossen und stehen nicht in `drafts.json`.
 
 Netzwerkverkehr ist auf HTTPS beschränkt: Cleartext ist systemweit abgeschaltet, LLM-Adressen mit `http://` werden abgewiesen. Die App hat keinen eigenen Server und keinen Hintergrunddienst.
+
+## Installation
+
+1. Unter [Releases](https://github.com/pierelucas/OpenJobnet/releases/latest) die Datei `OpenJobnet-<Version>.apk` herunterladen.
+2. Die Datei auf dem Gerät öffnen und die Installation aus dieser Quelle erlauben.
+3. Updates installieren sich über die bestehende App, die Daten bleiben erhalten.
+
+Voraussetzung ist Android 10 oder neuer. Die Release-Notes nennen die SHA-256-Prüfsumme der APK und den Fingerprint des Signaturzertifikats (`CN=PiereLucas`).
 
 ## Bauen
 
