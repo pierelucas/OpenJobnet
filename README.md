@@ -1,56 +1,109 @@
 <div align="center">
+  <img src="docs/icon.png" width="96" alt="OpenJobnet-Icon" />
 
 # OpenJobnet
 
 Stellen lesen, Anschreiben erzeugen, als PDF setzen und selbst versenden.
 
 [![Android](https://img.shields.io/badge/Android-10%2B-3DDC84?logo=android&logoColor=white)](https://developer.android.com/about/versions/10)
+[![minSdk](https://img.shields.io/badge/minSdk-29-202124)](app/build.gradle.kts)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?logo=jetpackcompose&logoColor=white)](https://developer.android.com/jetpack/compose)
-[![minSdk](https://img.shields.io/badge/minSdk-29-202124)](app/build.gradle.kts)
+[![Version](https://img.shields.io/badge/version-0.1.0-1C1F23)](app/build.gradle.kts)
+[![Lizenz](https://img.shields.io/badge/Lizenz-MIT-yellow)](LICENSE)
 
 Deutsch · hell oder dunkel · Akzent Grün oder Blau
 
 </div>
 
-OpenJobnet ist eine Android-App für ein bestehendes Jobnet-Konto. Jobdaten kommen von `https://api.job-server.net/v1/`. Texte, PDFs und der Mailversand entstehen auf dem Gerät. Es gibt keinen Hintergrunddienst und keinen eigenen Server.
+OpenJobnet ist eine Android-App für ein bestehendes Jobnet-Konto. Stellen kommen von `https://api.job-server.net/v1/`. Anschreiben, PDFs und der Mailversand entstehen auf dem Gerät. Es gibt keinen Hintergrunddienst und keinen eigenen Server.
 
----
+Die Paket-ID `de.pierelucas.openjobnet` lässt sich neben der originalen Jobnet-App installieren.
 
-## Was sie kann
+## Eindrücke
+
+Die Bilder stammen aus dem Debug-Testmodus mit Fantasiedaten (Max Mustermann).
+
+<table>
+  <tr>
+    <td align="center" width="25%">
+      <img src="docs/screenshots/01-stellenliste.webp" alt="Stellenliste" />
+      <br /><sub>Stellenliste</sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="docs/screenshots/02-stellendetail.webp" alt="Stellendetail" />
+      <br /><sub>Stellendetail</sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="docs/screenshots/03-entwurf.webp" alt="Anschreiben-Entwurf" />
+      <br /><sub>Anschreiben-Entwurf</sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="docs/screenshots/08-bewerbungen.webp" alt="Bewerbungen" />
+      <br /><sub>Bewerbungen</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="docs/screenshots/04-pdf-form-b.webp" alt="PDF-Vorschau DIN 5008 Form B" />
+      <br /><sub>PDF · DIN 5008 Form B</sub>
+    </td>
+    <td align="center">
+      <img src="docs/screenshots/05-pdf-modern.webp" alt="PDF-Vorschau Layout Modern" />
+      <br /><sub>PDF · Modern</sub>
+    </td>
+    <td align="center">
+      <img src="docs/screenshots/06-einstellungen.webp" alt="Einstellungen-Übersicht" />
+      <br /><sub>Einstellungen</sub>
+    </td>
+    <td align="center">
+      <img src="docs/screenshots/07-layouts.webp" alt="PDF-Layouts in den Einstellungen" />
+      <br /><sub>PDF-Layouts</sub>
+    </td>
+  </tr>
+</table>
+
+## Funktionen
 
 | | |
 |---|---|
-| **Stellen** | Suche, Filter, Seiten, Entfernung und Datum. Bereits gesendete Bewerbungen sind markiert. |
+| **Stellen** | Suche nach Titel, Firma und Ort, Filter, Seiten nachladen. Bereits gesendete Bewerbungen sind markiert und fallen bei Sammelaktionen raus. |
 | **Stellenanzeige** | Die Anzeige öffnet sich in der App, nicht im Browser. |
-| **Bewerbungen** | Entwurf, 1-Klick oder alle passenden Stellen. Anschreiben und Bewerbungen sitzen in einem Menü. |
-| **Anschreiben** | Fünf Vorlagen, von DIN 5008 Form B bis kompakt. Vorschau vor dem Versand. |
-| **Dokumente** | Jobnet-Lebenslauf, eigene Lebensläufe und weitere Anlagen. Auswahl pro Entwurf oder als Standard. |
+| **Bewerbungen** | Entwurf, 1-Klick oder „Für alle Anschreiben generieren“ (legt nur Entwürfe an, sendet nicht). Anschreiben und Bewerbungen sitzen in einem Menü. Vor dem Sammelerzeugen werden fehlende Listenseiten mit kurzer Pause nachgeladen. |
+| **Textvarianten** | Sechs Varianten plus **Automatisch** (nach Stellentitel: Ausbildung, Quereinstieg, Aushilfe/Minijob, sonst Standard). Sachlich-förmlich, Kurz & modern, und die übrigen lassen sich im Editor und in den Einstellungen wählen. |
+| **PDF-Layouts** | DIN 5008 Form A (hochgestelltes Anschriftfeld) und Form B (tiefgestellt, Fensterumschlag). Dazu fünf eigene Designs: Modern, Klassisch (Serif), Minimal, Seitenleiste (optional mit Foto) und Kompakt. Optional Akzentfarbe und Schrift; die DIN-Formen bleiben schwarz. Vorschau vor dem Versand. |
+| **Dokumente** | Jobnet-Lebenslauf, eigene Lebensläufe und weitere Anlagen, Auswahl pro Entwurf oder als Standard. Unterschrift als Bild und Bewerbungsfoto, falls hinterlegt. |
+| **Versand** | Nur per SMTP an eine Adresse aus den Jobdaten, wenn SMTP eingerichtet ist. Sammelversand mit Abstand (Standard 30 Sekunden) und Obergrenze (Standard 20 je Lauf), beides einstellbar. Export einzeln als PDF oder mehrere als ZIP mit `index.csv`. |
+| **KI (optional)** | Ohne Schlüssel gilt die lokale Vorlage. Mit einem OpenAI-kompatiblen, Anthropic- oder Gemini-Zugang (und weiteren HTTPS-Anbietern) formuliert die App den Brief neu. Die Basis-URL muss mit `https://` beginnen. |
 | **Konto** | Profil, Fragebogen, Notizblock und Nachrichten der Beratung. |
 
-Ohne KI-Schlüssel schreibt die App eine lokale Vorlage. Mit einem OpenAI-kompatiblen, Anthropic- oder Gemini-Zugang formuliert sie den Brief neu. Gesendet wird nur, wenn SMTP eingerichtet ist und die Stelle eine Adresse enthält.
-
-## Ablauf
+Die Einstellungen sind in fünf Unterseiten gegliedert: Profil, Anschreiben, KI zum Schreiben, Versand und App.
 
 ```text
 Jobnet-API  →  Stellenliste  →  Anschreiben  →  PDF  →  SMTP
                      │              │
                      │              └── Anhänge: Lebenslauf, Zeugnisse, eigene Dateien
-                     └── bereits beworben: Chip, aus „Auf alle bewerben“ ausgenommen
+                     └── bereits beworben: Chip, aus Sammelaktionen ausgenommen
 ```
 
-Dateien bleiben im App-Speicher. Tokens, SMTP-Passwort und KI-Schlüssel liegen in verschlüsselten Einstellungen und werden nicht gesichert.
+## Datenschutz und Sicherheit
+
+Dateien bleiben im App-Speicher. Zugangstoken, SMTP-Passwort und KI-Schlüssel liegen in verschlüsselten Einstellungen (`EncryptedSharedPreferences`), sind von Sicherung und Gerätewechsel ausgeschlossen und stehen nicht in `drafts.json`.
+
+Netzwerkverkehr ist auf HTTPS beschränkt: Cleartext ist systemweit abgeschaltet, LLM-Adressen mit `http://` werden abgewiesen. Die App hat keinen eigenen Server und keinen Hintergrunddienst.
 
 ## Bauen
 
-JDK 17 und ein Android-SDK mit `compileSdk` 36.
+JDK 21 und ein Android-SDK mit `compileSdk` 36 (`minSdk` 29, `targetSdk` 36).
 
 ```bash
 printf 'sdk.dir=%s\n' "$ANDROID_HOME" > local.properties
 ./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 
-Die Debug-APK liegt unter `app/build/outputs/apk/debug/app-debug.apk`. Sie lässt sich neben der originalen Jobnet-App installieren. Die Paket-ID ist `de.pierelucas.openjobnet`.
+Die Debug-APK liegt unter `app/build/outputs/apk/debug/app-debug.apk`.
+
+## Testmodus
 
 Für einen Debug-Lauf ohne Konto:
 
@@ -58,7 +111,7 @@ Für einen Debug-Lauf ohne Konto:
 adb shell run-as de.pierelucas.openjobnet touch files/demo.flag
 ```
 
-Die Datei gilt nur im Debug-Build. Löschen stellt den Login wieder her.
+Die Datei gilt nur im Debug-Build. Die App startet dann mit lokalen Beispieldaten; Jobnet-Aktionen ohne Sitzung bleiben in der App. Die Datei löschen, um den Login wiederherzustellen. Release-Builds ignorieren das Flag.
 
 ## Projekt
 
@@ -67,7 +120,9 @@ Die Datei gilt nur im Debug-Build. Löschen stellt den Login wieder her.
 | `app/` | Kotlin, eine Activity, Jetpack Compose |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Schnittstellen und Entscheidungen |
 | [BUILD.md](BUILD.md) | Toolchain und Akzeptanz |
-| [PLAN.md](PLAN.md) | Funktionsumfang |
+| [LICENSE](LICENSE) | MIT-Lizenz |
 | `reference/apk/` | Fremde Jobnet-APK, nur lokal, nicht im Git |
 
-`minSdk` 29, `targetSdk` 36, Version `0.1.0`.
+## Lizenz
+
+OpenJobnet steht unter der [MIT-Lizenz](LICENSE).
