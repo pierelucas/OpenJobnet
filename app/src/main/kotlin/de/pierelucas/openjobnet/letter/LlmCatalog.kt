@@ -247,6 +247,7 @@ class LlmCatalog(
 
     companion object {
         private val defaultClient = OkHttpClient.Builder()
+            .followRedirects(false)
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .build()

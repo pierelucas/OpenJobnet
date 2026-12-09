@@ -198,6 +198,8 @@ data class UiState(
     val profile: ApplicantProfile = ApplicantProfile("", "", "", "", "", "", ""),
     val defaultAttachmentIds: List<String> = emptyList(),
     val llmConfigured: Boolean = false,
+    val llmEnabled: Boolean = true,
+    val llmKeySaved: Boolean = false,
     val smtpConfigured: Boolean = false,
     val llmBaseUrl: String = "",
     val llmModel: String = "",
@@ -292,6 +294,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             defaultAttachmentIds = settings.defaultAttachmentIds,
             llmConfigured = llmConfig().configured,
             smtpConfigured = smtpConfig().configured,
+            llmEnabled = settings.llmEnabled,
+            llmKeySaved = secrets.llmApiKey(settings.llmBaseUrl).isNotBlank(),
             llmBaseUrl = settings.llmBaseUrl,
             llmModel = settings.llmModel,
             llmProvider = settings.llmProvider,
@@ -560,6 +564,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         defaultAttachmentIds = settings.defaultAttachmentIds,
         llmConfigured = llmConfig().configured,
         smtpConfigured = smtpConfig().configured,
+        llmEnabled = settings.llmEnabled,
+        llmKeySaved = secrets.llmApiKey(settings.llmBaseUrl).isNotBlank(),
         llmBaseUrl = settings.llmBaseUrl,
         llmModel = settings.llmModel,
         llmProvider = settings.llmProvider,
@@ -1369,6 +1375,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---- LLM ----
 
+    fun setLlmEnabled(enabled: Boolean) {
+        settings.llmEnabled = enabled
+        _state.update { it.copy(llmEnabled = enabled) }
+    }
+
     fun selectLlmProvider(providerId: String) {
         val provider = LlmProviders.byId(providerId) ?: return
         // Switching to "custom" keeps the address; an old http:// address is refused in saveLlm.
@@ -1380,6 +1391,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 llmBaseUrl = settings.llmBaseUrl,
                 llmModels = provider.suggestedModels,
                 llmModelsLive = false,
+                llmKeySaved = secrets.llmApiKey(settings.llmBaseUrl).isNotBlank(),
                 llmConfigured = llmConfig().configured,
             )
         }
@@ -1387,7 +1399,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun fetchLlmModels(quiet: Boolean = false) {
-        if (_state.value.llmModelsLoading) return
+        if (!_state.value.llmEnabled || _state.value.llmModelsLoading) return
         val baseUrl = _state.value.llmBaseUrl.trim()
         if (baseUrl.isBlank()) {
             _state.update { it.copy(error = "Zuerst eine Base-URL eintragen") }
@@ -1397,12 +1409,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(error = problem) }
             return
         }
+        val key = secrets.llmApiKey(baseUrl)
         viewModelScope.launch {
             _state.update { it.copy(llmModelsLoading = true) }
-            val key = secrets.llmApiKey
             runCatching { withContext(Dispatchers.IO) { llmCatalog.models(baseUrl, key) } }
                 .onSuccess { result ->
                     _state.update {
+                        if (it.llmBaseUrl != baseUrl) return@update it.copy(llmModelsLoading = false)
                         it.copy(
                             llmModelsLoading = false,
                             llmModels = result.models,
@@ -1417,6 +1430,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 .onFailure { error ->
                     _state.update {
+                        if (it.llmBaseUrl != baseUrl) return@update it.copy(llmModelsLoading = false)
                         it.copy(
                             llmModelsLoading = false,
                             error = "Modellliste nicht abrufbar: ${error.message?.take(140)}",
@@ -2170,16 +2184,22 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(error = "LLM nicht gespeichert: $problem") }
             return
         }
+        val previousBaseUrl = settings.llmBaseUrl
         settings.llmBaseUrl = baseUrl
         settings.llmModel = model
         settings.llmProvider = LlmProviders.byBaseUrl(baseUrl)?.id ?: "custom"
-        if (apiKey.isNotBlank()) secrets.llmApiKey = apiKey
+        if (apiKey.isNotBlank() && settings.llmBaseUrl.isNotBlank()) {
+            secrets.saveLlmApiKey(settings.llmBaseUrl, apiKey)
+        }
         _state.update {
             it.copy(
                 llmConfigured = llmConfig().configured,
                 llmBaseUrl = settings.llmBaseUrl,
                 llmModel = settings.llmModel,
+                llmKeySaved = secrets.llmApiKey(settings.llmBaseUrl).isNotBlank(),
                 llmProvider = settings.llmProvider,
+                llmModels = if (previousBaseUrl == settings.llmBaseUrl) it.llmModels else emptyList(),
+                llmModelsLive = if (previousBaseUrl == settings.llmBaseUrl) it.llmModelsLive else null,
                 info = "LLM gespeichert",
             )
         }
@@ -2598,11 +2618,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun llmConfig(): LlmConfig = LlmConfig(
-        baseUrl = settings.llmBaseUrl,
-        model = settings.llmModel,
-        apiKey = secrets.llmApiKey,
-    )
+    private fun llmConfig(): LlmConfig {
+        val baseUrl = settings.llmBaseUrl
+        return LlmConfig(
+            baseUrl = baseUrl,
+            model = settings.llmModel,
+            apiKey = secrets.llmApiKey(baseUrl),
+            enabled = settings.llmEnabled,
+        )
+    }
 
     private fun smtpConfig(): SmtpConfig = SmtpConfig(
         host = settings.smtpHost,

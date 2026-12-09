@@ -54,6 +54,27 @@ class LlmFailureTest {
     }
 
     @Test
+    fun disabledLlmUsesTemplateAndCanBeReenabledWithTheSameConfiguration() = runBlocking {
+        server.enqueue(MockResponse.Builder().code(500).body("{}").build())
+        val config = LlmConfig(server.url("/v1").toString(), "m", "k", enabled = false)
+        val generator = LetterGenerator(OkHttpClient(), httpsOnly = false)
+
+        val disabled = generator.generate(config, profile, job, WritingStyle.Standard, "")
+
+        assertTrue(config.configured)
+        assertFalse(disabled.usedLlm)
+        assertFalse(disabled.llmFailed)
+        assertEquals(LetterTemplates.letter(WritingStyle.Standard, profile, job), disabled.letter)
+        assertEquals(0, server.requestCount)
+
+        val enabled = generator.generate(config.copy(enabled = true), profile, job, WritingStyle.Standard, "")
+
+        assertTrue(enabled.llmFailed)
+        assertEquals(1, server.requestCount)
+        assertEquals("Bearer k", server.takeRequest().headers["Authorization"])
+    }
+
+    @Test
     fun httpUrlIsRefusedWithoutAnyRequest() = runBlocking {
         val result = LetterGenerator(OkHttpClient()).generate(
             LlmConfig(server.url("/v1").toString(), "m", "k"), profile, job, WritingStyle.Standard, "",

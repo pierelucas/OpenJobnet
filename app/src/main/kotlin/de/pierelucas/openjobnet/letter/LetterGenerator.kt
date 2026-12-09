@@ -25,6 +25,7 @@ data class LlmConfig(
     val baseUrl: String,
     val model: String,
     val apiKey: String,
+    val enabled: Boolean = true,
 ) {
     val style: LlmApiStyle get() = LlmProviders.styleFor(baseUrl)
 
@@ -61,6 +62,9 @@ class LetterGenerator(
         style: WritingStyle,
         instruction: String,
     ): GeneratedLetter = withContext(Dispatchers.IO) {
+        if (!config.enabled) {
+            return@withContext fallback(profile, job, style, "KI deaktiviert. Lokale Vorlage verwendet.")
+        }
         if (!config.configured) {
             return@withContext fallback(profile, job, style, "LLM nicht konfiguriert — Vorlage verwendet.")
         }
@@ -356,6 +360,7 @@ class LetterGenerator(
         private val JSON = "application/json; charset=utf-8".toMediaType()
 
         private val defaultClient = OkHttpClient.Builder()
+            .followRedirects(false)
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(120, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)

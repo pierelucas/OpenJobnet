@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -36,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -65,6 +67,8 @@ fun SettingsScreen(
     defaultStyle: WritingStyle?,
     profile: ApplicantProfile,
     llmConfigured: Boolean,
+    llmEnabled: Boolean,
+    llmKeySaved: Boolean,
     smtpConfigured: Boolean,
     initialLlmBaseUrl: String,
     initialLlmModel: String,
@@ -92,6 +96,7 @@ fun SettingsScreen(
     onSettingsPage: (String?) -> Unit,
     onDefaultStyle: (WritingStyle?) -> Unit,
     onProfile: (String, String, String, String, String, String, String, String, String) -> Unit,
+    onLlmEnabled: (Boolean) -> Unit,
     onLlm: (String, String, String) -> Unit,
     onLlmProvider: (String) -> Unit,
     onFetchModels: (quiet: Boolean) -> Unit,
@@ -112,14 +117,20 @@ fun SettingsScreen(
     var availability by remember(profile) { mutableStateOf(profile.availability) }
     var salary by remember(profile) { mutableStateOf(profile.salary) }
 
+    val llmStatus = when {
+        !llmEnabled -> "Deaktiviert. Anschreiben verwenden die lokale Vorlage."
+        llmConfigured -> "Aktiv und konfiguriert."
+        else -> "Für KI-Anschreiben zuerst den Anbieter konfigurieren."
+    }
     var llmUrl by remember(initialLlmBaseUrl) { mutableStateOf(initialLlmBaseUrl) }
     var llmModel by remember(initialLlmModel) { mutableStateOf(initialLlmModel) }
-    var llmKey by remember { mutableStateOf("") }
+    val editedBaseUrl = llmUrl.trim().trimEnd('/')
+    var llmKey by remember(editedBaseUrl) { mutableStateOf("") }
     var provider by remember(initialLlmProvider) { mutableStateOf(initialLlmProvider) }
     var modelMenu by remember { mutableStateOf(false) }
 
-    LaunchedEffect(initialLlmBaseUrl, llmModels.size) {
-        if (llmModels.isEmpty() && initialLlmBaseUrl.isNotBlank()) onFetchModels(true)
+    LaunchedEffect(llmEnabled, initialLlmBaseUrl, llmModels.size) {
+        if (llmEnabled && llmModels.isEmpty() && initialLlmBaseUrl.isNotBlank()) onFetchModels(true)
     }
 
     var sendGap by remember(initialSendGapSeconds) { mutableStateOf(initialSendGapSeconds.toString()) }
@@ -163,7 +174,7 @@ fun SettingsScreen(
                     summaries = listOf(
                         SettingsPages.PROFILE to (if (profile.name.isBlank()) "Name und Adresse fehlen noch" else profile.name),
                         SettingsPages.LETTER to ((defaultStyle?.label ?: "Automatisch") + " · " + letterTemplate.label),
-                        SettingsPages.LLM to (if (llmConfigured) "Konfiguriert" else "Optional, ohne KI gilt die lokale Vorlage"),
+                        SettingsPages.LLM to llmStatus,
                         SettingsPages.SEND to (if (smtpConfigured) "SMTP konfiguriert" else "SMTP fehlt, nötig zum Senden"),
                         SettingsPages.APP to "",
                     ),
@@ -302,9 +313,17 @@ fun SettingsScreen(
             }
             SettingsPages.LLM -> {
         Section("KI zum Schreiben (LLM)")
+        Row(
+            modifier = Modifier.fillMaxWidth()
+                .toggleable(value = llmEnabled, role = Role.Switch, onValueChange = onLlmEnabled)
+                .padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("KI für Anschreiben verwenden", modifier = Modifier.weight(1f))
+            Switch(checked = llmEnabled, onCheckedChange = null)
+        }
         Text(
-            if (llmConfigured) "Konfiguriert. Ohne LLM wird eine lokale Vorlage verwendet."
-            else "Optional. Ohne LLM wird eine lokale Vorlage verwendet.",
+            llmStatus,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -379,7 +398,9 @@ fun SettingsScreen(
             value = llmKey,
             onValueChange = { llmKey = it },
             label = { Text("API-Key") },
-            placeholder = { Text(if (llmConfigured) "gespeichert – leer lassen" else "sk-…") },
+            placeholder = {
+                Text(if (llmKeySaved && editedBaseUrl == initialLlmBaseUrl) "gespeichert – leer lassen" else "sk-…")
+            },
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             // Password type: keyboards must not learn or suggest the key.
@@ -393,8 +414,13 @@ fun SettingsScreen(
                 modifier = Modifier.weight(1f),
             ) { Text("LLM speichern") }
             OutlinedButton(
-                onClick = { onLlm(llmUrl, llmModel, llmKey); onFetchModels(false) },
-                enabled = !llmModelsLoading,
+                onClick = {
+                    onLlm(llmUrl, llmModel, llmKey)
+                    llmKey = ""
+                    onFetchModels(false)
+                },
+                enabled = llmEnabled && !llmModelsLoading && editedBaseUrl.isNotBlank() &&
+                    LlmProviders.validateBaseUrl(llmUrl) == null,
                 modifier = Modifier.weight(1f),
             ) {
                 if (llmModelsLoading) {

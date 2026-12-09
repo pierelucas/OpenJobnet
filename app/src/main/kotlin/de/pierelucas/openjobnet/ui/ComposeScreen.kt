@@ -371,7 +371,7 @@ fun DraftEditorScreen(
                     )
                     if (!llmConfigured) {
                         Text(
-                            "Es ist kein LLM eingerichtet. Es wird der vorliegende Text gesendet (Vorlage, falls nicht geändert).",
+                            "Die App sendet den vorliegenden Text. Ohne Änderungen bleibt die Vorlage erhalten.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                         )

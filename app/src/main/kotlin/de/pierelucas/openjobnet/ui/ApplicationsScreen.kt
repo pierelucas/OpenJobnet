@@ -343,7 +343,7 @@ fun DraftListScreen(
                     }
                     if (!llmConfigured) {
                         Text(
-                            "Es ist kein LLM eingerichtet, es wird der Vorlagentext verwendet. Senden ist nicht Teil dieses Schritts. Fällt später ein eingerichtetes LLM aus, bleibt die Bewerbung automatisch Entwurf.",
+                            "Die KI steht für Anschreiben derzeit nicht zur Verfügung. Die App verwendet den Vorlagentext. Senden ist nicht Teil dieses Schritts. Fällt später ein eingerichtetes LLM aus, bleibt die Bewerbung automatisch Entwurf.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                         )
@@ -395,7 +395,7 @@ fun DraftListScreen(
                     }
                     if (templateWarn) {
                         Text(
-                            "Es ist kein LLM eingerichtet, es wird der Vorlagentext verwendet. „Nur Entwurf“ belässt die Auswahl ungesendet. „Mit Vorlage senden“ verschickt mit der eingestellten Wartezeit.",
+                            "Die KI steht für Anschreiben derzeit nicht zur Verfügung. Die App verwendet den Vorlagentext. „Nur Entwurf“ belässt die Auswahl ungesendet. „Mit Vorlage senden“ verschickt mit der eingestellten Wartezeit.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                         )

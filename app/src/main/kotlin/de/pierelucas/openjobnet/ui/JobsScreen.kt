@@ -458,14 +458,14 @@ fun JobDetailScreen(
     if (confirm) {
         AlertDialog(
             onDismissRequest = { confirm = false },
-            title = { Text(if (llmConfigured) "Bewerbung senden?" else "Kein LLM eingerichtet") },
+            title = { Text(if (llmConfigured) "Bewerbung senden?" else "Ohne KI fortfahren?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         buildString {
                             append("An: " + (primaryEmail ?: "—") + "\n\n")
                             if (!llmConfigured) {
-                                append("Es ist kein LLM eingerichtet, es wird der Vorlagentext verwendet. ")
+                                append("Die KI steht für Anschreiben derzeit nicht zur Verfügung. Die App verwendet den Vorlagentext. ")
                                 append("Nur Entwurf speichert ohne zu senden. Mit Vorlage senden verschickt den Vorlagentext wie bisher.")
                             } else {
                                 append("Anschreiben und Mailtext werden erzeugt und sofort per SMTP gesendet. ")

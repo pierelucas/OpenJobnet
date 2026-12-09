@@ -11,13 +11,21 @@ class SecretStore(context: Context) {
         get() = prefs.getString(KEY_SMTP, "") ?: ""
         set(value) = prefs.edit { putString(KEY_SMTP, value) }
 
-    var llmApiKey: String
-        get() = prefs.getString(KEY_LLM, "") ?: ""
-        set(value) = prefs.edit { putString(KEY_LLM, value) }
+    fun llmApiKey(baseUrl: String): String =
+        prefs.getString(llmKeyPreference(baseUrl), "") ?: ""
+
+    fun saveLlmApiKey(baseUrl: String, key: String) {
+        prefs.edit {
+            putString(llmKeyPreference(baseUrl), key)
+            remove(LEGACY_LLM_KEY)
+        }
+    }
+
+    private fun llmKeyPreference(baseUrl: String) = "llm_api_key:${baseUrl.trim().trimEnd('/')}"
 
     companion object {
         private const val FILE_NAME = "openjobnet_secrets"
         private const val KEY_SMTP = "smtp_password"
-        private const val KEY_LLM = "llm_api_key"
+        private const val LEGACY_LLM_KEY = "llm_api_key"
     }
 }

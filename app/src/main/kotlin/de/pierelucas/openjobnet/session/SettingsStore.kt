@@ -239,6 +239,10 @@ class SettingsStore(context: Context) {
         get() = prefs.getString(KEY_SALARY, "") ?: ""
         set(value) = prefs.edit { putString(KEY_SALARY, value.trim()) }
 
+    var llmEnabled: Boolean
+        get() = prefs.getBoolean(KEY_LLM_ENABLED, true)
+        set(value) = prefs.edit { putBoolean(KEY_LLM_ENABLED, value) }
+
     var llmBaseUrl: String
         get() = prefs.getString(KEY_LLM_URL, "https://api.openai.com/v1") ?: ""
         set(value) = prefs.edit { putString(KEY_LLM_URL, value.trim().trimEnd('/')) }
@@ -333,6 +337,7 @@ class SettingsStore(context: Context) {
         private const val KEY_STYLE = "letter_style_default"
         private const val KEY_AVAILABILITY = "profile_availability"
         private const val KEY_SALARY = "profile_salary"
+        private const val KEY_LLM_ENABLED = "llm_enabled"
         private const val KEY_LLM_URL = "llm_url"
         private const val KEY_LLM_MODEL = "llm_model"
         private const val KEY_LLM_PROVIDER = "llm_provider"
