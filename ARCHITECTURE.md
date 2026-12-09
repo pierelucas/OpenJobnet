@@ -11,7 +11,7 @@ Fremde APK: `reference/apk/de.jobnetzwerk.jobnet-4.666.apk`. Nur Vertrag, nicht 
 | Thema | Entscheidung |
 |---|---|
 | Sprache | Kotlin. Ein Modul `:app`. |
-| SDK | `minSdk` 29, `compileSdk` 36, `targetSdk` 36. Version `0.1.0`. |
+| SDK | `minSdk` 29, `compileSdk` 36, `targetSdk` 36. Version `0.2.0`. |
 | ID | `de.pierelucas.openjobnet`. Nicht `de.jobnetzwerk.jobnet`. |
 | HTTP | OkHttp + kotlinx.serialization. Jobnet-Timeout 30 s. Nur HTTPS (`cleartextTrafficPermitted=false`). |
 | UI | Eine Activity, Jetpack Compose, Material 3. WebView nur für die Stellenanzeige; Bearer nur an https-Jobnet-Hosts (`isJobnetUrl`). |
