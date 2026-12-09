@@ -1,5 +1,6 @@
 package de.pierelucas.openjobnet.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -40,12 +41,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import de.pierelucas.openjobnet.R
 
 @Composable
 fun LoginScreen(
@@ -74,15 +78,14 @@ fun LoginScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Surface(
-            color = MaterialTheme.colorScheme.primary,
-            shape = RoundedCornerShape(18.dp),
-            modifier = Modifier.size(56.dp),
+            color = colorResource(R.color.ic_launcher_background),
+            shape = RoundedCornerShape(20.dp),
+            modifier = Modifier.size(76.dp),
         ) {
-            Icon(
-                Icons.Default.Person,
+            Image(
+                painter = painterResource(R.drawable.ic_launcher_foreground),
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.padding(14.dp),
+                modifier = Modifier.fillMaxSize(),
             )
         }
         Spacer(Modifier.height(18.dp))

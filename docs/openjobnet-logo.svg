@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="10 10 88 88">
+  <title>OpenJobnet</title>
+  <rect x="10" y="10" width="88" height="88" rx="22" fill="#16392F"/>
+  <g fill="none" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke="#EFFBF6" d="M55 44H34Q28 44 28 50V70Q28 76 34 76H72Q78 76 78 70V59M41 44V38Q41 33 46 33H50Q55 33 55 38V44"/>
+    <path stroke="#91DAB2" d="M54 60L78 36M66 36H78V48"/>
+  </g>
+</svg>

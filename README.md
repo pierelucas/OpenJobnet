@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="docs/icon.png" width="96" alt="OpenJobnet-Icon" />
+  <img src="docs/openjobnet-logo.svg" width="96" height="96" alt="OpenJobnet-Logo" />
 
 # OpenJobnet
 
