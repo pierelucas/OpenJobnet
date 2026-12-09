@@ -2,6 +2,8 @@ package de.pierelucas.openjobnet.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,6 +17,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -67,7 +70,7 @@ fun SectionHeader(
 }
 
 @Composable
-fun MessageBanner(text: String, isError: Boolean, onDismiss: () -> Unit) {
+fun MessageBanner(text: String, isError: Boolean, onDismiss: (() -> Unit)? = null) {
     val color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -79,8 +82,10 @@ fun MessageBanner(text: String, isError: Boolean, onDismiss: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(text, Modifier.weight(1f), color = color, style = MaterialTheme.typography.bodySmall)
-            IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Default.Close, contentDescription = "Schließen", tint = color, modifier = Modifier.size(16.dp))
+            if (onDismiss != null) {
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Default.Close, contentDescription = "Schließen", tint = color)
+                }
             }
         }
     }
@@ -91,7 +96,7 @@ fun EmptyState(icon: ImageVector, title: String, body: String) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        shape = RoundedCornerShape(12.dp),
+        shape = MaterialTheme.shapes.large,
     ) {
         Column(
             Modifier.padding(24.dp),
@@ -119,6 +124,7 @@ fun LabeledValue(label: String, value: String, modifier: Modifier = Modifier) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun JobCard(
     job: JobModel,
@@ -126,11 +132,11 @@ fun JobCard(
     applied: Boolean = false,
     onClick: () -> Unit,
 ) {
-    Card(
+    OutlinedCard(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface),
     ) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -140,15 +146,13 @@ fun JobCard(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
-                if (!job.seen) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.primary,
-                        shape = RoundedCornerShape(999.dp),
-                        modifier = Modifier.size(8.dp),
-                    ) {}
-                }
+                Icon(
+                    Icons.Default.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-            val sub = listOfNotNull(job.companyName, job.location).joinToString(" · ")
+            val sub = listOfNotNull(job.companyName, job.location).filter { it.isNotBlank() }.joinToString(" · ")
             if (sub.isNotBlank()) {
                 Spacer(Modifier.height(4.dp))
                 Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -156,12 +160,15 @@ fun JobCard(
             val chips = listOfNotNull(
                 workTypeLabel(job.workType).takeIf { it.isNotBlank() },
                 if (applied) "Beworben" else null,
-                if (job.seen) "gesehen" else null,
+                if (job.seen) "Gesehen" else "Neu",
                 if (hasEmail) "E-Mail" else null,
             )
             if (chips.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     chips.forEach { chip ->
                         StatusChip(chip, MaterialTheme.colorScheme.primary)
                     }
@@ -180,7 +187,7 @@ fun ActionRow(
     Card(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
+        shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     ) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {

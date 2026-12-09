@@ -2,6 +2,9 @@ package de.pierelucas.openjobnet.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,12 +16,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.WorkOutline
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -37,14 +42,14 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextOverflow
 import de.pierelucas.openjobnet.AppViewModel
 import de.pierelucas.openjobnet.BatchMode
 import de.pierelucas.openjobnet.BatchState
@@ -59,7 +64,7 @@ import de.pierelucas.openjobnet.ui.theme.OpenJobnetTheme
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppRoot(vm: AppViewModel) {
-    val state by vm.state.collectAsState()
+    val state by vm.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     // A batch send only runs while the app is open, so the screen stays on meanwhile.
     val view = androidx.compose.ui.platform.LocalView.current
@@ -69,8 +74,10 @@ fun AppRoot(vm: AppViewModel) {
         onDispose { view.keepScreenOn = false }
     }
 
-    LaunchedEffect(state.error, state.info) {
-        val message = state.error ?: state.info ?: return@LaunchedEffect
+    LaunchedEffect(state.auth, state.route, state.error, state.info) {
+        if (state.auth != AuthState.SignedIn) return@LaunchedEffect
+        val message = state.error.takeUnless { state.route == Route.Jobs || state.route is Route.JobDetail }
+            ?: state.info ?: return@LaunchedEffect
         snackbar.showSnackbar(message)
         vm.dismissMessage()
     }
@@ -89,14 +96,16 @@ fun AppRoot(vm: AppViewModel) {
             return@OpenJobnetTheme
         }
 
+        val jobsListState = rememberLazyListState()
         val route = state.route
         val topLevel = route == Route.Jobs || route == Route.Applications ||
             route == Route.Notepad || route == Route.Messages || route == Route.More
         val showBottomBar = topLevel
-        val showBack = route != Route.Jobs
+        val showBack = !topLevel
+        val handlesBack = route != Route.Jobs
         val appliedIds = state.applications.filter { it.isSent }.map { it.job.id }.toSet()
 
-        BackHandler(enabled = showBack) { vm.back() }
+        BackHandler(enabled = handlesBack) { vm.back() }
 
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
@@ -116,6 +125,8 @@ fun AppRoot(vm: AppViewModel) {
                         Text(
                             if (route == Route.Settings) SettingsPages.title(state.settingsPage) else routeTitle(route),
                             fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     },
                     actions = {
@@ -133,39 +144,37 @@ fun AppRoot(vm: AppViewModel) {
                         NavigationBarItem(
                             selected = route == Route.Jobs,
                             onClick = { vm.selectTab(Route.Jobs) },
-                            icon = { Icon(Icons.Default.Home, contentDescription = null) },
-                            label = { Text("Jobs", fontSize = 10.sp, maxLines = 1) },
+                            icon = { Icon(Icons.Default.WorkOutline, contentDescription = null) },
+                            label = { BottomTabLabel("Jobs") },
                         )
                         NavigationBarItem(
                             selected = route == Route.Applications,
                             onClick = { vm.selectTab(Route.Applications) },
                             icon = { Icon(Icons.Default.Send, contentDescription = null) },
-                            label = { Text("Bewerbungen", fontSize = 10.sp, maxLines = 1) },
+                            label = { BottomTabLabel("Bewerbungen") },
                         )
                         NavigationBarItem(
                             selected = route == Route.Notepad,
                             onClick = { vm.selectTab(Route.Notepad) },
                             icon = { Icon(Icons.Default.Edit, contentDescription = null) },
-                            label = { Text("Notizen", fontSize = 10.sp, maxLines = 1) },
+                            label = { BottomTabLabel("Notizen") },
                         )
                         NavigationBarItem(
                             selected = route == Route.Messages,
                             onClick = { vm.selectTab(Route.Messages) },
-                            icon = { Icon(Icons.Default.Email, contentDescription = null) },
-                            label = {
+                            icon = {
                                 val unread = state.counts?.messagesUnread ?: 0
-                                Text(
-                                    if (unread > 0) "Nachrichten ($unread)" else "Nachrichten",
-                                    fontSize = 10.sp,
-                                    maxLines = 1,
-                                )
+                                BadgedBox(badge = {
+                                    if (unread > 0) Badge { Text(if (unread > 99) "99+" else unread.toString()) }
+                                }) { Icon(Icons.Default.Email, contentDescription = null) }
                             },
+                            label = { BottomTabLabel("Postfach") },
                         )
                         NavigationBarItem(
                             selected = route == Route.More,
                             onClick = { vm.selectTab(Route.More) },
                             icon = { Icon(Icons.Default.MoreHoriz, contentDescription = null) },
-                            label = { Text("Mehr", fontSize = 10.sp, maxLines = 1) },
+                            label = { BottomTabLabel("Mehr") },
                         )
                     }
                 }
@@ -175,7 +184,9 @@ fun AppRoot(vm: AppViewModel) {
             Column(
                 Modifier
                     .fillMaxSize()
-                    .padding(padding),
+                    .padding(padding)
+                    .consumeWindowInsets(padding)
+                    .imePadding(),
             ) {
                 if (state.demo) {
                     Text(
@@ -201,7 +212,7 @@ fun AppRoot(vm: AppViewModel) {
                             jobs = state.visibleJobs,
                             query = state.jobQuery,
                             filters = state.jobFilters,
-                            busy = state.busy,
+                            busy = state.busy || state.batch?.let { it.running && it.mode == BatchMode.LoadJobs } == true,
                             error = state.error,
                             onQuery = vm::setQuery,
                             onRefresh = vm::loadJobs,
@@ -209,10 +220,12 @@ fun AppRoot(vm: AppViewModel) {
                             onApplyFilters = vm::applyJobFilters,
                             onClearFilters = vm::clearJobFilters,
                             total = state.jobsTotal,
+                            loadedCount = state.jobs.size,
+                            listState = jobsListState,
                             hasMore = state.jobsNextOffset != null,
                             onLoadMore = vm::loadMoreJobs,
                             appliedIds = appliedIds,
-                            selectedFilters = state.jobFilterSelection,
+                            selectedFilters = state.jobFilterSelection.ifEmpty { state.jobFilters?.selected.orEmpty() },
                             onDismiss = vm::dismissMessage,
                         )
                         is Route.JobDetail -> JobDetailScreen(
@@ -585,6 +598,16 @@ private fun BatchBanner(
             }
         }
     }
+}
+
+@Composable
+private fun BottomTabLabel(label: String) {
+    Text(
+        label,
+        style = MaterialTheme.typography.labelSmall,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 private fun routeTitle(route: Route): String = when (route) {

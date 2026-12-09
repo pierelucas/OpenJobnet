@@ -33,6 +33,13 @@ android {
     }
 
     buildTypes {
+        if (providers.gradleProperty("openjobnet.isolatedDebug").orNull == "true") {
+            debug {
+                applicationIdSuffix = ".debug"
+                versionNameSuffix = "-debug"
+            }
+        }
+
         release {
             if (releaseStore != null) signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true

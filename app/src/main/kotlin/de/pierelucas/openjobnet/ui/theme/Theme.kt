@@ -3,7 +3,11 @@ package de.pierelucas.openjobnet.ui.theme
 import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.Surface
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -24,8 +28,8 @@ private fun android.content.Context.findActivity(): Activity? {
 
 private fun darkScheme(accent: Accent) = darkColorScheme(
     primary = if (accent == Accent.Blue) BlueDark else GreenDark,
-    onPrimary = if (accent == Accent.Blue) DarkBackground else androidx.compose.ui.graphics.Color.White,
-    primaryContainer = DarkSurfaceHigh,
+    onPrimary = DarkBackground,
+    primaryContainer = if (accent == Accent.Blue) Color(0xFF223D62) else Color(0xFF214736),
     onPrimaryContainer = DarkOnBackground,
     background = DarkBackground,
     onBackground = DarkOnBackground,
@@ -34,17 +38,22 @@ private fun darkScheme(accent: Accent) = darkColorScheme(
     surfaceVariant = DarkSurfaceHigh,
     onSurfaceVariant = DarkMuted,
     outline = DarkOutline,
-    outlineVariant = DarkOutline,
+    outlineVariant = Color(0xFF36494B),
+    surfaceContainerLow = DarkSurface,
+    surfaceContainer = DarkSurface,
+    surfaceContainerHigh = DarkSurfaceHigh,
+    surfaceContainerHighest = DarkSurfaceHigh,
+    surfaceTint = if (accent == Accent.Blue) BlueDark else GreenDark,
     error = DarkError,
-    onError = androidx.compose.ui.graphics.Color.White,
-    secondaryContainer = DarkSurfaceHigh,
+    onError = DarkBackground,
+    secondaryContainer = if (accent == Accent.Blue) Color(0xFF223D62) else Color(0xFF214736),
     onSecondaryContainer = DarkOnBackground,
 )
 
 private fun lightScheme(accent: Accent) = lightColorScheme(
     primary = if (accent == Accent.Blue) BlueLight else GreenLight,
-    onPrimary = androidx.compose.ui.graphics.Color.White,
-    primaryContainer = LightSurfaceHigh,
+    onPrimary = Color.White,
+    primaryContainer = if (accent == Accent.Blue) Color(0xFFDCE9FF) else Color(0xFFD8F1E3),
     onPrimaryContainer = LightOnBackground,
     background = LightBackground,
     onBackground = LightOnBackground,
@@ -53,10 +62,15 @@ private fun lightScheme(accent: Accent) = lightColorScheme(
     surfaceVariant = LightSurfaceHigh,
     onSurfaceVariant = LightMuted,
     outline = LightOutline,
-    outlineVariant = LightOutline,
+    outlineVariant = Color(0xFFD4E1E2),
+    surfaceContainerLow = LightSurface,
+    surfaceContainer = LightSurface,
+    surfaceContainerHigh = LightSurfaceHigh,
+    surfaceContainerHighest = LightSurfaceHigh,
+    surfaceTint = if (accent == Accent.Blue) BlueLight else GreenLight,
     error = LightError,
-    onError = androidx.compose.ui.graphics.Color.White,
-    secondaryContainer = LightSurfaceHigh,
+    onError = Color.White,
+    secondaryContainer = if (accent == Accent.Blue) Color(0xFFDCE9FF) else Color(0xFFD8F1E3),
     onSecondaryContainer = LightOnBackground,
 )
 
@@ -83,6 +97,12 @@ fun OpenJobnetTheme(
     }
     MaterialTheme(
         colorScheme = if (dark) darkScheme(accent) else lightScheme(accent),
+        shapes = Shapes(
+            small = RoundedCornerShape(8.dp),
+            medium = RoundedCornerShape(12.dp),
+            large = RoundedCornerShape(16.dp),
+            extraLarge = RoundedCornerShape(24.dp),
+        ),
     ) {
         Surface(
             color = MaterialTheme.colorScheme.background,

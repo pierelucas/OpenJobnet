@@ -5,6 +5,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -63,6 +66,8 @@ fun LoginScreen(
     Column(
         Modifier
             .fillMaxSize()
+            .safeDrawingPadding()
+            .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp, vertical = 32.dp),
         verticalArrangement = Arrangement.Center,
@@ -85,13 +90,13 @@ fun LoginScreen(
         Spacer(Modifier.height(28.dp))
 
         if (expired) {
-            MessageBanner("Sitzung abgelaufen. Bitte erneut anmelden.", isError = true) {}
+            MessageBanner("Sitzung abgelaufen. Bitte erneut anmelden.", isError = true)
             Spacer(Modifier.height(12.dp))
         }
 
         Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth(),
+            shape = MaterialTheme.shapes.extraLarge,
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         ) {
             Column(Modifier.padding(16.dp)) {
@@ -130,7 +135,7 @@ fun LoginScreen(
                     ),
                     keyboardActions = KeyboardActions(
                         onDone = {
-                            if (username.isNotBlank() && password.isNotBlank()) onLogin(username, password)
+                            if (!busy && username.isNotBlank() && password.isNotBlank()) onLogin(username, password)
                         },
                     ),
                     modifier = Modifier.fillMaxWidth(),

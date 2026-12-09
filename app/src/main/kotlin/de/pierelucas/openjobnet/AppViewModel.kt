@@ -231,9 +231,13 @@ data class UiState(
     val composeEmail: String = "",
 ) {
     val visibleJobs: List<JobModel>
-        get() = if (jobQuery.isBlank()) jobs else jobs.filter { job ->
-            listOfNotNull(job.position, job.companyName, job.location, job.workType)
-                .any { it.contains(jobQuery, ignoreCase = true) }
+        get() {
+            val query = jobQuery.trim()
+            if (query.isEmpty()) return jobs
+            return jobs.filter { job ->
+                listOfNotNull(job.position, job.companyName, job.location, job.workType)
+                    .any { it.contains(query, ignoreCase = true) }
+            }
         }
 
     val applications: List<CoverDraft>
@@ -265,6 +269,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val readSent = mutableSetOf<Int>()
     private var jobAdToken: String? = null
     private var batchJob: Job? = null
+    private var jobsRevision = 0
     private var callLineSeq = 0
 
     /** Negative ids, distinct from server message ids. Main thread only. */
@@ -536,6 +541,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun logout() {
+        jobsRevision++
+        batchJob?.cancel()
         closeChat()
         jobAdToken = null
         store.clear()
@@ -587,6 +594,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     // ---- Jobnet ----
 
     fun loadJobs() {
+        if (loadingJobPages()) return
+        val revision = ++jobsRevision
+        val filters = _state.value.jobFilterSelection
         if (demoActive) {
             val first = de.pierelucas.openjobnet.ui.DemoData.page(0)
             _state.update {
@@ -598,8 +608,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val page = client.jobsPage(
                 token,
                 type = 0,
-                filters = _state.value.jobFilterSelection,
+                filters = filters,
             )
+            if (revision != jobsRevision) return@withSession
             _state.update {
                 it.copy(
                     jobs = page.jobs,
@@ -612,7 +623,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun loadMoreJobs() {
-        val offset = _state.value.jobsNextOffset ?: return
+        if (loadingJobPages()) return
+        val current = _state.value
+        val offset = current.jobsNextOffset ?: return
+        val revision = jobsRevision
         if (demoActive) {
             applyJobsPage(de.pierelucas.openjobnet.ui.DemoData.page(offset), replace = false)
             return
@@ -622,9 +636,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 token,
                 type = 0,
                 offset = offset,
-                filters = _state.value.jobFilterSelection,
+                filters = current.jobFilterSelection,
             )
-            applyJobsPage(page, replace = false)
+            if (revision == jobsRevision && _state.value.jobsNextOffset == offset) {
+                applyJobsPage(page, replace = false)
+            }
         }
     }
 
@@ -641,14 +657,22 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun applyJobFilters(filters: Map<String, String>) {
-        _state.update { it.copy(jobFilterSelection = filters) }
+        if (loadingJobPages()) return
+        _state.update {
+            if (it.jobFilterSelection == filters) it else it.copy(
+                jobFilterSelection = filters,
+                jobs = emptyList(),
+                jobsTotal = 0,
+                jobsNextOffset = null,
+            )
+        }
         loadJobs()
     }
 
-    fun clearJobFilters() {
-        _state.update { it.copy(jobFilterSelection = emptyMap()) }
-        loadJobs()
-    }
+    fun clearJobFilters() = applyJobFilters(emptyMap())
+
+    private fun loadingJobPages(): Boolean =
+        _state.value.batch?.let { it.running && it.mode == BatchMode.LoadJobs } == true
 
     fun openJob(job: JobModel) = navigate(Route.JobDetail(job))
 
@@ -1805,6 +1829,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
      */
     private suspend fun loadRemainingJobPages(): Boolean {
         if (_state.value.jobsNextOffset == null) return true
+        val revision = ++jobsRevision
         val startCount = _state.value.jobs.size
         val advertised = maxOf(_state.value.jobsTotal, startCount)
         _state.update {
@@ -1829,6 +1854,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     requestJobsPage(offset)
                 }
+                currentCoroutineContext().ensureActive()
+                if (revision != jobsRevision) return false
                 applyJobsPage(page, replace = false)
                 lastOffset = offset
                 pages++
@@ -1850,7 +1877,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
             stoppedEarly = true
         }
-        if (_state.value.jobsNextOffset != null && JobPager.shouldFetch(pages, _state.value.jobs.size, _state.value.jobsNextOffset, lastOffset)) {
+        if (_state.value.jobsNextOffset != null && !JobPager.shouldFetch(pages, _state.value.jobs.size, _state.value.jobsNextOffset, lastOffset)) {
             // Cap reached while the server still has pages.
             stoppedEarly = true
         }
@@ -2774,6 +2801,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun expire() {
+        jobsRevision++
+        batchJob?.cancel()
         closeChat()
         jobAdToken = null
         store.clear()

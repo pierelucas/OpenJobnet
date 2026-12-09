@@ -5,6 +5,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -36,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -56,6 +59,7 @@ private enum class DraftFilter(val label: String) {
     All("Alle"),
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ApplicationsScreen(
     applications: List<CoverDraft>,
@@ -78,9 +82,9 @@ fun ApplicationsScreen(
     onRefresh: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var kind by remember { mutableStateOf(DraftKind.Application) }
+    var kind by rememberSaveable { mutableStateOf(DraftKind.Application) }
     Column(Modifier.fillMaxSize()) {
-        Row(
+        FlowRow(
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp),
@@ -147,21 +151,20 @@ fun DraftListScreen(
     onDismiss: () -> Unit,
     showHeader: Boolean = true,
 ) {
-    var filter by remember { mutableStateOf(DraftFilter.All) }
-    var selected by remember { mutableStateOf(setOf<String>()) }
-    var deleteConfirm by remember { mutableStateOf(false) }
-    var generateDialog by remember { mutableStateOf(false) }
-    var sendDialog by remember { mutableStateOf(false) }
-    var pendingExport by remember { mutableStateOf(setOf<String>()) }
-    var pendingZip by remember { mutableStateOf(false) }
+    var filter by rememberSaveable(kind) { mutableStateOf(DraftFilter.All) }
+    var selected by remember(kind, filter) { mutableStateOf(emptySet<String>()) }
+    var deleteConfirm by remember(kind) { mutableStateOf(false) }
+    var generateDialog by remember(kind) { mutableStateOf(false) }
+    var sendDialog by remember(kind) { mutableStateOf(false) }
+    var pendingExport by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
 
     val pdfLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
-        if (uri != null) onExport(pendingExport, uri, false)
-        pendingExport = emptySet()
+        if (uri != null) onExport(pendingExport.toSet(), uri, false)
+        pendingExport = arrayListOf()
     }
     val zipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
-        if (uri != null) onExport(pendingExport, uri, true)
-        pendingExport = emptySet()
+        if (uri != null) onExport(pendingExport.toSet(), uri, true)
+        pendingExport = arrayListOf()
     }
 
     val visible = drafts.filter {
@@ -212,7 +215,7 @@ fun DraftListScreen(
             val allSelected = visible.isNotEmpty() && visible.all { it.id in selected }
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(10.dp),
+                shape = MaterialTheme.shapes.large,
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
             ) {
                 Column(Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
@@ -232,7 +235,8 @@ fun DraftListScreen(
                                 Text(" Senden")
                             }
                         }
-                        TextButton(onClick = { pendingExport = selected; pendingZip = true; zipLauncher.launch(zipName(kind)) }) {
+                        TextButton(onClick = { pendingExport = ArrayList(selected)
+                            zipLauncher.launch(zipName(kind)) }) {
                             Text("Export")
                         }
                         Spacer(Modifier.weight(1f))
@@ -251,8 +255,7 @@ fun DraftListScreen(
                     modifier = Modifier.weight(1f),
                 )
                 TextButton(onClick = {
-                    pendingExport = visible.map { it.id }.toSet()
-                    pendingZip = true
+                    pendingExport = ArrayList(visible.map { it.id })
                     zipLauncher.launch(zipName(kind))
                 }) {
                     Text("Alle als ZIP")
@@ -284,8 +287,7 @@ fun DraftListScreen(
                         },
                         onOpen = { onOpen(draft) },
                         onExport = {
-                            pendingExport = setOf(draft.id)
-                            pendingZip = false
+                            pendingExport = arrayListOf(draft.id)
                             pdfLauncher.launch(ExportService.fileName(draft, "pdf"))
                         },
                     )
@@ -320,7 +322,9 @@ fun DraftListScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        if (candidates == 0) {
+                        if (candidates == 0 && jobsTotal > jobs.size) {
+                            "Die geladenen Stellen enthalten noch keine passenden Treffer. Weitere Seiten werden geprüft."
+                        } else if (candidates == 0) {
                             "Keine passende Stelle: Es gibt keine aktive Stelle ohne Entwurf, für die Jobnet eine E-Mail-Adresse kennt."
                         } else {
                             (if (candidates == 1) "Für 1 Stelle entsteht ein Entwurf" else "Für $candidates Stellen entsteht je ein Entwurf") + " (aktiv, noch nicht beworben, mit E-Mail-Adresse). " +
@@ -358,7 +362,7 @@ fun DraftListScreen(
             },
             confirmButton = {
                 TextButton(
-                    enabled = candidates > 0,
+                    enabled = candidates > 0 || jobsTotal > jobs.size,
                     onClick = {
                         generateDialog = false
                         onGenerateAll?.invoke()

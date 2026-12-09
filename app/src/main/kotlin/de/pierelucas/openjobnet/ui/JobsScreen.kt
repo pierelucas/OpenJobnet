@@ -3,9 +3,11 @@ package de.pierelucas.openjobnet.ui
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,12 +15,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.List
@@ -29,6 +33,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -51,6 +56,7 @@ import de.pierelucas.openjobnet.api.JobModel
 import de.pierelucas.openjobnet.letter.EmailFinder
 import de.pierelucas.openjobnet.letter.JobText
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun JobsScreen(
     jobs: List<JobModel>,
@@ -64,6 +70,8 @@ fun JobsScreen(
     onApplyFilters: (Map<String, String>) -> Unit,
     onClearFilters: () -> Unit,
     total: Int = jobs.size,
+    loadedCount: Int = jobs.size,
+    listState: LazyListState = rememberLazyListState(),
     hasMore: Boolean = false,
     onLoadMore: () -> Unit = {},
     appliedIds: Set<Int> = emptySet(),
@@ -72,62 +80,92 @@ fun JobsScreen(
 ) {
     var showFilters by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        SectionHeader("Stellen", actionLabel = "Aktualisieren", onAction = onRefresh, busy = busy)
-        OutlinedTextField(
-            value = query,
-            onValueChange = onQuery,
-            placeholder = { Text("Titel, Firma, Ort") },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { showFilters = true }, enabled = !busy) {
-                Icon(Icons.Default.FilterList, contentDescription = null)
-                Text(" Filter")
-            }
-            // Also offered when the server sent no filter block for the current selection.
-            val active = selectedFilters.ifEmpty { filters?.selected.orEmpty() }
-            if (active.isNotEmpty()) {
-                TextButton(onClick = onClearFilters, enabled = !busy) { Text("Zurücksetzen") }
-            }
-            Text(
-                if (total > jobs.size) "${jobs.size} von $total" else "${jobs.size} Stellen",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 14.dp),
-            )
-        }
-        if (error != null) {
-            MessageBanner(error, isError = true, onDismiss = onDismiss)
-            Spacer(Modifier.height(8.dp))
-        }
-        if (jobs.isEmpty()) {
-            EmptyState(
-                Icons.Default.List,
-                if (query.isBlank()) "Keine Stellen" else "Kein Treffer",
-                if (query.isBlank()) "Nach der Anmeldung erscheinen hier die Jobnet-Stellen."
-                else "Suchbegriff ändern oder Liste aktualisieren.",
-            )
-        } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                itemsIndexed(jobs, key = { index, job -> "${job.id}-$index" }) { _, job ->
-                    JobCard(
-                        job,
-                        // applyEmail is computed once per job, not on every recomposition.
-                        hasEmail = job.applyEmail != null,
-                        applied = job.id in appliedIds,
-                    ) { onOpen(job) }
-                }
-                if (hasMore) {
-                    item {
-                        OutlinedButton(
-                            onClick = onLoadMore,
-                            enabled = !busy,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text(if (busy) "Lädt…" else "Weitere Stellen") }
+        Card(
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            shape = MaterialTheme.shapes.extraLarge,
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        ) {
+            Column(Modifier.padding(12.dp)) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = {
+                        listState.requestScrollToItem(0)
+                        onQuery(it)
+                    },
+                    label = { Text("Stellen suchen") },
+                    placeholder = { Text("Titel, Firma, Ort") },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    trailingIcon = if (query.isNotEmpty()) {
+                        {
+                            IconButton(onClick = {
+                                listState.requestScrollToItem(0)
+                                onQuery("")
+                            }) {
+                                Icon(Icons.Default.Close, contentDescription = "Suche leeren")
+                            }
+                        }
+                    } else null,
+                    shape = MaterialTheme.shapes.large,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { showFilters = true }, enabled = !busy) {
+                        Icon(Icons.Default.FilterList, contentDescription = null)
+                        Text(if (selectedFilters.isEmpty()) " Filter" else " Filter (${selectedFilters.size})")
                     }
+                    if (selectedFilters.isNotEmpty()) {
+                        TextButton(onClick = onClearFilters, enabled = !busy) { Text("Zurücksetzen") }
+                    }
+                    TextButton(onClick = onRefresh, enabled = !busy) { Text("Aktualisieren") }
+                }
+            }
+        }
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(top = 12.dp, bottom = 16.dp),
+        ) {
+            item {
+                Text(
+                    when {
+                        query.isNotBlank() -> "${jobs.size} Treffer in $loadedCount geladenen Stellen"
+                        total > loadedCount -> "$loadedCount von $total Stellen geladen"
+                        else -> "${jobs.size} Stellen"
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (error != null) {
+                item { MessageBanner(error, isError = true, onDismiss = onDismiss) }
+            }
+            if (jobs.isEmpty() && !busy && error == null) {
+                item {
+                    EmptyState(
+                        Icons.Default.List,
+                        if (query.isBlank()) "Keine Stellen" else "Keine Treffer",
+                        when {
+                            query.isBlank() -> "Aktualisiere die Liste oder ändere die Filter."
+                            hasMore -> "Lade weitere Stellen, um die Suche fortzusetzen."
+                            else -> "Ändere den Suchbegriff, um weitere Treffer zu finden."
+                        },
+                    )
+                }
+            }
+            itemsIndexed(jobs, key = { index, job -> "${job.id}-$index" }) { _, job ->
+                JobCard(job, hasEmail = job.applyEmail != null, applied = job.id in appliedIds) {
+                    onOpen(job)
+                }
+            }
+            if (hasMore) {
+                item {
+                    OutlinedButton(
+                        onClick = onLoadMore,
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(if (busy) "Lädt…" else "Weitere Stellen") }
                 }
             }
         }
@@ -136,9 +174,10 @@ fun JobsScreen(
     if (showFilters) {
         JobsFilterDialog(
             filters = filters,
-            selected = selectedFilters.ifEmpty { filters?.selected.orEmpty() },
+            selected = selectedFilters,
             onApply = { selection ->
                 showFilters = false
+                listState.requestScrollToItem(0)
                 onApplyFilters(selection)
             },
             onClear = {
@@ -180,7 +219,7 @@ private fun JobsFilterDialog(
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .height(420.dp)
+                    .heightIn(max = 420.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -191,15 +230,15 @@ private fun JobsFilterDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                filterGroup("Beruf", "prof", filters?.professions.orEmpty(), local) { toggleOption("prof", it) }
-                filterGroup("Ort", "location", filters?.locations.orEmpty(), local) { toggleOption("location", it) }
-                filterGroup("Arbeitgeber", "employer", filters?.employers.orEmpty(), local) { toggleOption("employer", it) }
+                FilterGroup("Beruf", "prof", filters?.professions.orEmpty(), local) { toggleOption("prof", it) }
+                FilterGroup("Ort", "location", filters?.locations.orEmpty(), local) { toggleOption("location", it) }
+                FilterGroup("Arbeitgeber", "employer", filters?.employers.orEmpty(), local) { toggleOption("employer", it) }
                 Text("Weitere", style = MaterialTheme.typography.labelMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    flagChip("Keine Zeitarbeit", "no_contractors", local) { toggleFlag("no_contractors") }
-                    flagChip("Keine Vermittler", "no_recruiters", local) { toggleFlag("no_recruiters") }
-                    flagChip("Nur geprüfte", "validated", local) { toggleFlag("validated") }
-                    flagChip("Mit E-Mail", "email_contact", local) { toggleFlag("email_contact") }
+                    FlagChip("Keine Zeitarbeit", "no_contractors", local) { toggleFlag("no_contractors") }
+                    FlagChip("Keine Vermittler", "no_recruiters", local) { toggleFlag("no_recruiters") }
+                    FlagChip("Nur geprüfte", "validated", local) { toggleFlag("validated") }
+                    FlagChip("Mit E-Mail", "email_contact", local) { toggleFlag("email_contact") }
                 }
             }
         },
@@ -217,7 +256,7 @@ private fun JobsFilterDialog(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun filterGroup(
+private fun FilterGroup(
     title: String,
     key: String,
     options: List<FilterOption>,
@@ -227,7 +266,7 @@ private fun filterGroup(
     if (options.isEmpty()) return
     Text(title, style = MaterialTheme.typography.labelMedium)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        options.take(30).forEach { option ->
+        options.forEach { option ->
             FilterChip(
                 selected = selected[key] == option.id,
                 onClick = { onClick(option) },
@@ -242,7 +281,7 @@ private fun filterGroup(
 }
 
 @Composable
-private fun flagChip(
+private fun FlagChip(
     label: String,
     key: String,
     selected: Map<String, String>,
@@ -251,6 +290,7 @@ private fun flagChip(
     FilterChip(selected = selected.containsKey(key), onClick = onClick, label = { Text(label) })
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun JobDetailScreen(
     job: JobModel,
@@ -289,7 +329,7 @@ fun JobDetailScreen(
         }
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
+            shape = MaterialTheme.shapes.extraLarge,
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         ) {
             Column(Modifier.padding(18.dp)) {
@@ -305,7 +345,10 @@ fun JobDetailScreen(
                 LabeledValue("Entfernung", distanceLabel(job.distance))
                 LabeledValue("Veröffentlicht", dateLabel(job.lastdate))
                 Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     if (applied) StatusChip("Beworben", MaterialTheme.colorScheme.primary)
                     if (job.seen) StatusChip("gesehen", MaterialTheme.colorScheme.primary)
                     if (job.inNotepad) StatusChip("im Notizblock", MaterialTheme.colorScheme.primary)
@@ -318,7 +361,7 @@ fun JobDetailScreen(
         Spacer(Modifier.height(10.dp))
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
+            shape = MaterialTheme.shapes.large,
             colors = CardDefaults.cardColors(
                 containerColor = if (primaryEmail == null && phone == null) {
                     MaterialTheme.colorScheme.error.copy(alpha = 0.08f)
@@ -364,6 +407,30 @@ fun JobDetailScreen(
             }
         }
 
+        Spacer(Modifier.height(8.dp))
+        Button(
+            onClick = { confirm = true },
+            enabled = !busy && primaryEmail != null,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("1-Klick bewerben") }
+        if (primaryEmail == null) {
+            Text(
+                "1-Klick braucht eine E-Mail-Adresse. Nutze „Entwurf erstellen“ und trage sie ein.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = onDraft, enabled = !busy, modifier = Modifier.weight(1f)) {
+                Text("Entwurf")
+            }
+            OutlinedButton(onClick = onLetter, enabled = !busy, modifier = Modifier.weight(1f)) {
+                Text("Nur Anschreiben")
+            }
+        }
+
         Spacer(Modifier.height(12.dp))
         OutlinedButton(
             onClick = onOpenAd,
@@ -386,29 +453,6 @@ fun JobDetailScreen(
             OutlinedButton(onClick = onSeen, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Default.Check, contentDescription = null)
                 Text(" Als gesehen markieren")
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        Button(
-            onClick = { confirm = true },
-            enabled = !busy && primaryEmail != null,
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text("1-Klick bewerben") }
-        if (primaryEmail == null) {
-            Text(
-                "1-Klick braucht eine E-Mail-Adresse. Nutze „Entwurf erstellen“ und trage sie ein.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onDraft, enabled = !busy, modifier = Modifier.weight(1f)) {
-                Text("Entwurf")
-            }
-            OutlinedButton(onClick = onLetter, enabled = !busy, modifier = Modifier.weight(1f)) {
-                Text("Nur Anschreiben")
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -435,7 +479,7 @@ fun JobDetailScreen(
             Spacer(Modifier.height(6.dp))
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
+                shape = MaterialTheme.shapes.large,
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             ) {
                 Text(
