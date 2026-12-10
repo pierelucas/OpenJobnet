@@ -520,7 +520,7 @@ private fun DraftCard(
                         )
                     }
                 }
-                StatusChip(ExportService.statusLabel(draft), color)
+                if (!draft.isSent || draft.sentAt == null) StatusChip(ExportService.statusLabel(draft), color)
                 Checkbox(checked = selected, onCheckedChange = { onToggle() })
             }
             Spacer(Modifier.height(6.dp))
@@ -532,14 +532,25 @@ private fun DraftCard(
                     else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            val date = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.GERMANY)
-                .format(Date(draft.sentAt ?: draft.updatedAt))
-            Text(
-                (if (draft.isSent) "Gesendet " else "Bearbeitet ") + date +
-                    " · " + draft.style,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            val sentAt = draft.sentAt?.takeIf { draft.isSent }
+            if (sentAt != null) {
+                val sentDate = remember(sentAt) {
+                    SimpleDateFormat("dd.MM.yyyy, HH:mm", Locale.GERMANY).format(Date(sentAt))
+                }
+                Text(
+                    "Gesendet am $sentDate",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            val metadata = if (draft.isSent) draft.style else {
+                val editedAt = remember(draft.updatedAt) {
+                    SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.GERMANY).format(Date(draft.updatedAt))
+                }
+                "Bearbeitet $editedAt · ${draft.style}"
+            }
+            Text(metadata, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (draft.templateFallback && !draft.isSent) {
                 Spacer(Modifier.height(4.dp))
                 Text(

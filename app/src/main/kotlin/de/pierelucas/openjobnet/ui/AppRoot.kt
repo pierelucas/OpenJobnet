@@ -409,7 +409,7 @@ fun AppRoot(vm: AppViewModel) {
                         Route.ProfessionProfile -> {
                             ProfessionProfileScreen(
                                 profile = state.professionDraft,
-                                dirty = state.professionDraft != state.professionSaved,
+                                dirty = state.professionDirty,
                                 busy = state.busy || state.batch?.running == true,
                                 error = state.error,
                                 onChange = vm::editProfessionProfile,

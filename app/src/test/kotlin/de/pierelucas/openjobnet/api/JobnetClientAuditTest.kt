@@ -4,6 +4,7 @@ import kotlinx.coroutines.runBlocking
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import org.junit.After
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -73,6 +74,23 @@ class JobnetClientAuditTest {
     fun optionalReadSwallowsOtherErrors() = runBlocking {
         server.enqueue(MockResponse.Builder().code(500).body("{}").build())
         assertNull(client.questionnaire("t"))
+    }
+
+    @Test
+    fun editorUsesPatchAndRequiresJobnetSuccessStatus() = runBlocking {
+        server.enqueue(MockResponse.Builder().body("""{"status":0}""").build())
+        server.enqueue(MockResponse.Builder().body("""{"status":1}""").build())
+        val changes = kotlinx.serialization.json.buildJsonObject {
+            put("ready_move", kotlinx.serialization.json.JsonPrimitive(1))
+        }
+
+        assertTrue(client.saveEditor("t", changes, "de"))
+        val request = server.takeRequest()
+        assertTrue(request.method == "PATCH")
+        assertTrue(request.url.encodedPath == "/v1/user")
+        assertTrue(request.url.queryParameter("lang") == "de")
+        assertTrue(request.body?.utf8() == changes.toString())
+        assertFalse(client.saveEditor("t", changes, "de"))
     }
 
     @Test

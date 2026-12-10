@@ -239,6 +239,12 @@ data class UiState(
     val composeBody: String = "",
     val composeEmail: String = "",
 ) {
+    val professionDirty: Boolean
+        get() {
+            val baseline = professionSaved ?: return false
+            return professionDraft?.patchFrom(baseline)?.isNotEmpty() == true
+        }
+
     val visibleJobs: List<JobModel>
         get() {
             val query = jobQuery.trim()
@@ -531,7 +537,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (current == Route.ProfessionProfile) {
             val state = _state.value
             if (state.busy) return
-            if (state.professionSaved != state.professionDraft) {
+            if (state.professionDirty) {
                 _state.update { it.copy(discardProfessionChanges = true) }
                 return
             }
@@ -1087,7 +1093,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun editProfessionProfile(profile: ProfessionProfile) {
-        _state.update { it.copy(professionDraft = profile) }
+        _state.update { it.copy(professionDraft = profile, error = null) }
     }
 
     fun closeProfessionDiscard(discard: Boolean) {
@@ -1127,13 +1133,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         withSession { token ->
             val lang = _state.value.language
             if (!client.saveEditor(token, patch, lang)) throw JobnetException("Berufsprofil konnte nicht gespeichert werden.")
-            val saved = reloadQuietly { client.readEditor(token, lang) }?.let(::ProfessionProfile) ?: draft
+            val confirmed = reloadQuietly { client.readEditor(token, lang) }?.let(::ProfessionProfile)
+            val saved = confirmed ?: draft
             val pending = draft.patchFrom(saved).filterKeys { it in patch.keys }
             val remaining = ProfessionProfile(JsonObject(saved.values + pending))
             _state.update {
                 it.copy(
                     professionSaved = saved, professionDraft = remaining, resume = saved.values,
-                    info = if (pending.isEmpty()) "Berufsprofil gespeichert" else null,
+                    info = when {
+                        pending.isNotEmpty() -> null
+                        confirmed == null -> "Jobnet hat das Speichern bestätigt. Das Profil konnte noch nicht neu geladen werden."
+                        else -> "Berufsprofil gespeichert"
+                    },
                     error = if (pending.isEmpty()) null else "Jobnet hat nicht alle Änderungen übernommen.",
                 )
             }

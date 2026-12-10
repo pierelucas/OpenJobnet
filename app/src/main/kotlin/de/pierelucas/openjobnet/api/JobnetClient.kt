@@ -442,9 +442,20 @@ class JobnetClient(
 
     suspend fun saveEditor(token: String, patch: JsonObject, lang: String = "de"): Boolean =
         withContext(Dispatchers.IO) {
-            val result = put("user", token, patch, listOf("lang" to lang))
+            val result = execute(
+                Request.Builder()
+                    .url(buildUrl("user", listOf("lang" to lang)))
+                    .patch(patch.toString().toRequestBody(JSON))
+                    .header("Authorization", "Bearer $token")
+                    .build(),
+            )
             if (result.code == 401) throw JobnetException("Sitzung abgelaufen", 401)
-            result.code in 200..299
+            if (result.code !in 200..299) {
+                throw JobnetException("Profil konnte nicht gespeichert werden (HTTP ${result.code}).", result.code)
+            }
+            if (result.body.isBlank()) return@withContext true
+            val response = json.parseToJsonElement(result.body) as? JsonObject
+            response?.int("status") == 0
         }
 
     suspend fun uploadDocument(
