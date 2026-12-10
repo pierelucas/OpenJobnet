@@ -48,6 +48,8 @@ fun NotepadScreen(
     onStatus: (Int) -> Unit,
     onOpen: (RawRow) -> Unit,
     onDismiss: () -> Unit,
+    localJobs: List<de.pierelucas.openjobnet.api.JobModel> = emptyList(),
+    onOpenLocalJob: (de.pierelucas.openjobnet.api.JobModel) -> Unit = {},
 ) {
     var filterOpen by remember { mutableStateOf(false) }
     val current = statuses.firstOrNull { it.id == selectedStatus.toString() }?.name ?: "Alle"
@@ -64,7 +66,7 @@ fun NotepadScreen(
             Spacer(Modifier.height(8.dp))
         }
         Box(Modifier.weight(1f)) {
-            if (rows.isEmpty()) {
+            if (rows.isEmpty() && localJobs.isEmpty()) {
                 EmptyState(
                     Icons.Default.Edit,
                     if (selectedStatus == 0) "Keine Notizen" else "Keine Treffer",
@@ -74,6 +76,13 @@ fun NotepadScreen(
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     itemsIndexed(rows, key = { index, row -> "${row.id}-$index" }) { _, row ->
                         NotepadCard(row, statuses) { onOpen(row) }
+                    }
+                    if (localJobs.isNotEmpty()) item { Text("Jobsuche · lokal gemerkt") }
+                    itemsIndexed(localJobs, key = { _, job -> "jobnews-${job.id}" }) { _, job ->
+                        NotepadCard(
+                            RawRow(job.id, job.position.orEmpty(), listOfNotNull(job.companyName, job.location).joinToString(" · "), "", kotlinx.serialization.json.JsonObject(emptyMap())),
+                            emptyList(),
+                        ) { onOpenLocalJob(job) }
                     }
                     item { Spacer(Modifier.height(16.dp)) }
                 }

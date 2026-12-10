@@ -43,6 +43,7 @@ fun MoreScreen(
     draftCount: Int,
     documentCount: Int,
     onResume: () -> Unit,
+    onProfessionProfile: () -> Unit,
     onQuestionnaire: () -> Unit,
     onDocuments: () -> Unit,
     onChat: () -> Unit = {},
@@ -97,6 +98,8 @@ fun MoreScreen(
 
         Spacer(Modifier.height(14.dp))
         ActionRow("Profil", "Daten, Wünsche und Verfügbarkeit bei Jobnet", onResume)
+        Spacer(Modifier.height(8.dp))
+        ActionRow("Berufsprofil", "Berufe, Einsatzorte und Einstellungen für den Jobagenten", onProfessionProfile)
         Spacer(Modifier.height(8.dp))
         ActionRow("Fragebogen", "Angaben für die Vermittlung", onQuestionnaire)
         Spacer(Modifier.height(8.dp))

@@ -34,6 +34,7 @@ data class JobSnapshot(
     val location: String = "",
     val link: String = "",
     val description: String = "",
+    val source: de.pierelucas.openjobnet.api.JobSource = de.pierelucas.openjobnet.api.JobSource.Jobagent,
 )
 
 @Serializable

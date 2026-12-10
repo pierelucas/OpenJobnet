@@ -30,6 +30,9 @@ data class JobContact(
     val phone: String? = null,
 )
 
+@Serializable
+enum class JobSource { Jobagent, Jobnews }
+
 /**
  * One job from `jobagent/list`. Parsed by hand in [JobnetClient] because the API mixes
  * snake_case, camelCase and loose boolean/number types between app versions.
@@ -49,6 +52,7 @@ data class JobModel(
     val contact: JobContact? = null,
     val active: Boolean = true,
     val raw: JsonObject? = null,
+    val source: JobSource = JobSource.Jobagent,
 ) {
     /** The address the app sends to. Same rule everywhere, see [de.pierelucas.openjobnet.letter.EmailFinder.forJob]. */
     val applyEmail: String? by lazy(LazyThreadSafetyMode.PUBLICATION) {

@@ -405,7 +405,39 @@ class JobnetClient(
     }
 
     suspend fun editor(token: String, lang: String = "de"): JsonObject? = withContext(Dispatchers.IO) {
-        optional { get("user", token, listOf("lang" to lang)) as? JsonObject }
+        optional { readEditor(token, lang) }
+    }
+
+    suspend fun readEditor(token: String, lang: String): JsonObject = withContext(Dispatchers.IO) {
+        get("user", token, listOf("lang" to lang)) as? JsonObject
+            ?: throw JobnetException("Ungültige Antwort beim Laden des Profils.")
+    }
+
+    suspend fun professionCatalog(
+        sid: String, query: String, parent: String?, levels: Set<Int>, training: Boolean,
+    ): List<ProfessionOption> = withContext(Dispatchers.IO) {
+        val body = buildJsonObject {
+            put("sid", sid)
+            put("count", 0)
+            put("add_all", 1)
+            put("all", 1)
+            put("modifyOut", "old_prof")
+            if (query.isNotBlank()) put("filter", query)
+            if (parent != null) put("parent_id", parent)
+            if (training) put("filter_radio", 1)
+            put("filter_cb[]", JsonArray(levels.sorted().map(::JsonPrimitive)))
+        }
+        // Like the public catalogue in the original app, this POST performs a lookup.
+        val result = post("professions/vam", "", body)
+        if (result.code !in 200..299) throw JobnetException("Berufskatalog konnte nicht geladen werden", result.code)
+        professionOptions(json.parseToJsonElement(result.body))
+    }
+
+    suspend fun profileLocations(sid: String, query: String): List<FilterOption> = withContext(Dispatchers.IO) {
+        val data = get("jobnews/location_query", "", listOf("sid" to sid, "q" to query, "only_start_location" to "1"))
+        (data as? JsonArray).orEmpty().mapNotNull { row ->
+            FilterOption(row.field("id") ?: return@mapNotNull null, row.field("name") ?: return@mapNotNull null)
+        }
     }
 
     suspend fun saveEditor(token: String, patch: JsonObject, lang: String = "de"): Boolean =
@@ -532,7 +564,7 @@ class JobnetClient(
             Request.Builder()
                 .url(buildUrl(path, params))
                 .get()
-                .header("Authorization", "Bearer $token")
+                .apply { if (token.isNotEmpty()) header("Authorization", "Bearer $token") }
                 .build(),
         )
         if (result.code == 401) throw JobnetException("Sitzung abgelaufen", 401)
@@ -547,7 +579,7 @@ class JobnetClient(
         Request.Builder()
             .url(buildUrl(path))
             .post((payload?.toString() ?: "{}").toRequestBody(JSON))
-            .header("Authorization", "Bearer $token")
+            .apply { if (token.isNotEmpty()) header("Authorization", "Bearer $token") }
             .build(),
     )
 

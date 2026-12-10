@@ -129,13 +129,13 @@ object BatchPlanner {
      * (no application draft of any status for that job) and with a recipient.
      */
     fun generationCandidates(jobs: List<JobModel>, drafts: List<CoverDraft>): List<JobModel> {
-        val taken = drafts.filter { it.kind == DraftKind.Application }.map { it.job.id }.toSet()
+        val taken = drafts.filter { it.kind == DraftKind.Application && it.job.source == de.pierelucas.openjobnet.api.JobSource.Jobagent }.map { it.job.id }.toSet()
         return jobs.filter { it.active && it.id !in taken && it.applyEmail != null }
     }
 
     /** Active jobs without a draft that are left out because Jobnet has no address for them. */
     fun generationWithoutAddress(jobs: List<JobModel>, drafts: List<CoverDraft>): Int {
-        val taken = drafts.filter { it.kind == DraftKind.Application }.map { it.job.id }.toSet()
+        val taken = drafts.filter { it.kind == DraftKind.Application && it.job.source == de.pierelucas.openjobnet.api.JobSource.Jobagent }.map { it.job.id }.toSet()
         return jobs.count { it.active && it.id !in taken && it.applyEmail == null }
     }
 

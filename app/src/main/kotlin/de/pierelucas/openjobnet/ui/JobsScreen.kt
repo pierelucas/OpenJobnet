@@ -2,6 +2,9 @@ package de.pierelucas.openjobnet.ui
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
@@ -77,6 +80,7 @@ fun JobsScreen(
     appliedIds: Set<Int> = emptySet(),
     selectedFilters: Map<String, String> = emptyMap(),
     onDismiss: () -> Unit,
+    onLookupLocation: (suspend (String) -> List<FilterOption>)? = null,
 ) {
     var showFilters by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
@@ -92,8 +96,8 @@ fun JobsScreen(
                         listState.requestScrollToItem(0)
                         onQuery(it)
                     },
-                    label = { Text("Stellen suchen") },
-                    placeholder = { Text("Titel, Firma, Ort") },
+                    label = { Text(if (onLookupLocation != null) "Stellentitel suchen" else "Stellen suchen") },
+                    placeholder = { Text(if (onLookupLocation != null) "z. B. Elektriker" else "Titel, Firma, Ort") },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                     trailingIcon = if (query.isNotEmpty()) {
                         {
@@ -130,7 +134,7 @@ fun JobsScreen(
             item {
                 Text(
                     when {
-                        query.isNotBlank() -> "${jobs.size} Treffer in $loadedCount geladenen Stellen"
+                        query.isNotBlank() && onLookupLocation == null -> "${jobs.size} Treffer in $loadedCount geladenen Stellen"
                         total > loadedCount -> "$loadedCount von $total Stellen geladen"
                         else -> "${jobs.size} Stellen"
                     },
@@ -185,6 +189,7 @@ fun JobsScreen(
                 onClearFilters()
             },
             onDismiss = { showFilters = false },
+            onLookupLocation = onLookupLocation,
         )
     }
 }
@@ -197,8 +202,26 @@ private fun JobsFilterDialog(
     onApply: (Map<String, String>) -> Unit,
     onClear: () -> Unit,
     onDismiss: () -> Unit,
+    onLookupLocation: (suspend (String) -> List<FilterOption>)?,
 ) {
-    var local by remember(filters, selected) { mutableStateOf(selected) }
+    var local by remember(selected) { mutableStateOf(selected) }
+    var locationQuery by remember { mutableStateOf("") }
+    var locations by remember { mutableStateOf(emptyList<FilterOption>()) }
+    var locationError by remember { mutableStateOf(false) }
+    LaunchedEffect(locationQuery, onLookupLocation) {
+        locations = emptyList()
+        locationError = false
+        if (onLookupLocation != null && locationQuery.trim().length >= 2) {
+            delay(300)
+            try {
+                locations = onLookupLocation(locationQuery.trim())
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                locationError = true
+            }
+        }
+    }
 
     fun toggleOption(key: String, option: FilterOption) {
         local = local.toMutableMap().apply {
@@ -231,13 +254,23 @@ private fun JobsFilterDialog(
                     )
                 }
                 FilterGroup("Beruf", "prof", filters?.professions.orEmpty(), local) { toggleOption("prof", it) }
-                FilterGroup("Ort", "location", filters?.locations.orEmpty(), local) { toggleOption("location", it) }
+                if (onLookupLocation != null) {
+                    OutlinedTextField(
+                        value = locationQuery,
+                        onValueChange = { locationQuery = it },
+                        label = { Text("Ort suchen") },
+                        singleLine = true,
+                    )
+                    if (locationError) Text("Orte konnten nicht geladen werden.")
+                }
+                val locationOptions = (locations + filters?.locations.orEmpty()).distinctBy { it.id }
+                FilterGroup("Ort", "location", locationOptions, local) { toggleOption("location", it) }
                 FilterGroup("Arbeitgeber", "employer", filters?.employers.orEmpty(), local) { toggleOption("employer", it) }
                 Text("Weitere", style = MaterialTheme.typography.labelMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FlagChip("Keine Zeitarbeit", "no_contractors", local) { toggleFlag("no_contractors") }
                     FlagChip("Keine Vermittler", "no_recruiters", local) { toggleFlag("no_recruiters") }
-                    FlagChip("Nur geprüfte", "validated", local) { toggleFlag("validated") }
+                    if (onLookupLocation == null) FlagChip("Nur geprüfte", "validated", local) { toggleFlag("validated") }
                     FlagChip("Mit E-Mail", "email_contact", local) { toggleFlag("email_contact") }
                 }
             }
@@ -306,6 +339,8 @@ fun JobDetailScreen(
     onOpenAd: () -> Unit,
     onAddToNotepad: () -> Unit,
     onDismiss: () -> Unit,
+    onRemoveBookmark: (() -> Unit)? = null,
+    onRetryDetail: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -325,6 +360,7 @@ fun JobDetailScreen(
     ) {
         if (error != null) {
             MessageBanner(error, isError = true, onDismiss = onDismiss)
+            onRetryDetail?.let { TextButton(onClick = it) { Text("Erneut versuchen") } }
             Spacer(Modifier.height(8.dp))
         }
         Card(
@@ -392,7 +428,11 @@ fun JobDetailScreen(
                 }
                 if (primaryEmail == null && phone.isNullOrBlank()) {
                     Text(
-                        "In den Jobnet-Daten ist kein Kontakt hinterlegt. Du kannst die Adresse im Entwurf eintragen.",
+                        if (job.source == de.pierelucas.openjobnet.api.JobSource.Jobnews) {
+                            "Hier ist kein direkter Kontakt verfügbar. Öffne die Stellenanzeige für den Bewerbungsweg."
+                        } else {
+                            "In den Jobnet-Daten ist kein Kontakt hinterlegt. Du kannst die Adresse im Entwurf eintragen."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -447,6 +487,9 @@ fun JobDetailScreen(
                 Icon(Icons.Default.BookmarkAdd, contentDescription = null)
                 Text(" Im Notizblock merken")
             }
+        }
+        if (job.inNotepad && onRemoveBookmark != null) {
+            TextButton(onClick = onRemoveBookmark, enabled = !busy) { Text("Aus Notizblock entfernen") }
         }
         if (!job.seen) {
             Spacer(Modifier.height(8.dp))

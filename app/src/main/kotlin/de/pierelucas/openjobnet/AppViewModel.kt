@@ -8,6 +8,10 @@ import androidx.lifecycle.viewModelScope
 import de.pierelucas.openjobnet.api.FilterOption
 import de.pierelucas.openjobnet.api.formatNoteText
 import de.pierelucas.openjobnet.api.JobFilters
+import de.pierelucas.openjobnet.api.ProfessionProfile
+import de.pierelucas.openjobnet.api.ProfessionOption
+import de.pierelucas.openjobnet.api.JobSource
+import de.pierelucas.openjobnet.api.JobnewsClient
 import de.pierelucas.openjobnet.api.JobModel
 import de.pierelucas.openjobnet.api.JobnetClient
 import de.pierelucas.openjobnet.api.JobnetException
@@ -117,6 +121,7 @@ sealed interface Route {
     data object Account : Route
     data object More : Route
     data object Resume : Route
+    data object ProfessionProfile : Route
     data object Questionnaire : Route
     data object Privacy : Route
     data object Settings : Route
@@ -177,6 +182,10 @@ data class UiState(
     val messages: List<RawRow> = emptyList(),
     val messageType: Int = 0,
     val account: UserSummary? = null,
+    val professionSaved: ProfessionProfile? = null,
+    val professionDraft: ProfessionProfile? = null,
+    val professionSid: String = "jnagjid",
+    val discardProfessionChanges: Boolean = false,
     val resume: JsonObject? = null,
     val questionnaire: JsonObject? = null,
     val questionnaireAnswers: Map<Int, Set<Int>> = emptyMap(),
@@ -285,6 +294,61 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
      * (delete note, delete message, send). An explicit login in demo ends the demo.
      */
     private var demoActive = demoMode
+
+    private val jobSearch = JobSearch(
+        viewModelScope, JobnewsClient(), application.getSharedPreferences("jobnews", 0),
+        demo = { demoActive },
+    )
+    val searchResults = jobSearch.results
+    private var searchDetail: Job? = null
+
+    fun startJobSearch() = jobSearch.start()
+    fun searchJobs(query: String) = jobSearch.query(query)
+    fun refreshJobSearch() = jobSearch.refresh()
+    fun loadMoreSearchJobs() = jobSearch.more()
+    fun setSearchFilters(filters: Map<String, String>) = jobSearch.filters(filters)
+    fun dismissSearchError() = jobSearch.dismiss()
+    suspend fun searchJobLocations(query: String) = jobSearch.locations(query)
+    fun jobnewsBookmarks() = jobSearch.bookmarks()
+
+    fun openSearchJob(job: JobModel) {
+        navigate(Route.JobDetail(job))
+        loadSearchDetail(job)
+    }
+
+    private fun loadSearchDetail(job: JobModel) {
+        searchDetail?.cancel()
+        _state.update { it.copy(error = null) }
+        searchDetail = viewModelScope.launch {
+            try {
+                val detail = jobSearch.detail(job)
+                ensureActive()
+                updateSearchDetail(detail) { it.copy(raw = detail.raw, contact = detail.contact) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                ensureActive()
+                val current = _state.value.route as? Route.JobDetail
+                if (current?.job?.source == job.source && current.job.id == job.id) {
+                    _state.update { it.copy(error = "Stellendetails konnten nicht geladen werden.") }
+                }
+            }
+        }
+    }
+
+    private fun updateSearchDetail(job: JobModel, update: (JobModel) -> JobModel) {
+        _state.update { current ->
+            val route = current.route as? Route.JobDetail
+            if (route?.job?.source == job.source && route.job.id == job.id) {
+                current.copy(route = Route.JobDetail(update(route.job)))
+            } else current
+        }
+    }
+
+    fun removeJobnewsBookmark(job: JobModel) {
+        jobSearch.removeBookmark(job)
+        updateSearchDetail(job) { it.copy(inNotepad = false) }
+    }
 
     private val _state = MutableStateFlow(
         UiState(
@@ -398,6 +462,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 push(route)
                 loadResume()
             }
+            Route.ProfessionProfile -> {
+                _state.update { it.copy(professionSaved = null, professionDraft = null, error = null) }
+                push(route)
+                loadProfessionProfile()
+            }
             Route.Questionnaire -> {
                 push(route)
                 loadQuestionnaire()
@@ -458,6 +527,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (current == Route.Settings && _state.value.settingsPage != null) {
             _state.update { it.copy(settingsPage = null) }
             return
+        }
+        if (current == Route.ProfessionProfile) {
+            val state = _state.value
+            if (state.busy) return
+            if (state.professionSaved != state.professionDraft) {
+                _state.update { it.copy(discardProfessionChanges = true) }
+                return
+            }
         }
         if (current is Route.DraftDetail) saveEditor()
         _state.update { value ->
@@ -541,6 +618,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun logout() {
+        searchDetail?.cancel()
+        jobSearch.reset()
         jobsRevision++
         batchJob?.cancel()
         closeChat()
@@ -677,6 +756,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun openJob(job: JobModel) = navigate(Route.JobDetail(job))
 
     fun addToNotepad(job: JobModel) {
+        if (job.source == JobSource.Jobnews) {
+            jobSearch.mark(job, bookmark = true)
+            updateSearchDetail(job) { it.copy(inNotepad = true) }
+            _state.update { it.copy(info = "Lokal im Notizblock gespeichert") }
+            return
+        }
         if (demoActive) {
             _state.update { it.copy(info = "Demo: Stelle würde im Notizblock landen") }
             return
@@ -707,6 +792,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
      * Opens a job ad only after the session is usable, and only adds the bearer for
      * Jobnet hosts. Sending it to a third-party ad host would leak the access token.
      */
+    fun openJobAd(job: JobModel) {
+        val url = job.adUrl ?: return
+        if (job.source == JobSource.Jobnews) navigate(Route.JobAd(url)) else openJobAd(url)
+    }
+
     fun openJobAd(url: String) {
         if (url.isBlank()) return
         viewModelScope.launch {
@@ -732,6 +822,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun markSeen(job: JobModel) {
+        if (job.source == JobSource.Jobnews) {
+            jobSearch.mark(job, bookmark = false)
+            updateSearchDetail(job) { it.copy(seen = true) }
+            return
+        }
         if (demoActive) {
             _state.update { current ->
                 val detail = current.route as? Route.JobDetail
@@ -961,6 +1056,92 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun loadAccount() = withSession { token ->
         val account = client.userInfo(token)
         _state.update { it.copy(account = account) }
+    }
+
+    fun loadProfessionProfile() {
+        if (demoActive) {
+            val profile = ProfessionProfile(buildJsonObject {
+                put("profession_groups", buildJsonObject {
+                    put("vam", buildJsonArray {
+                        add(buildJsonObject {
+                            put("group", "83112")
+                            put("name", "Kinderbetreuung und -erziehung")
+                            put("rating", 0)
+                            put("training", 0)
+                        })
+                    })
+                })
+                put("location_groups", JsonArray(emptyList()))
+            })
+            _state.update { it.copy(professionSaved = profile, professionDraft = profile, error = null) }
+            return
+        }
+        withSession { token ->
+            val editor = client.readEditor(token, _state.value.language)
+            val account = _state.value.account ?: client.userInfo(token)
+            val appInfo = account.rawObject()?.get("app") as? JsonObject
+            val sid = (appInfo?.get("sid") as? JsonPrimitive)?.content ?: "jnagjid"
+            val profile = ProfessionProfile(editor)
+            _state.update { it.copy(professionSaved = profile, professionDraft = profile, professionSid = sid) }
+        }
+    }
+
+    fun editProfessionProfile(profile: ProfessionProfile) {
+        _state.update { it.copy(professionDraft = profile) }
+    }
+
+    fun closeProfessionDiscard(discard: Boolean) {
+        _state.update {
+            it.copy(
+                discardProfessionChanges = false,
+                professionDraft = if (discard) it.professionSaved else it.professionDraft,
+            )
+        }
+        if (discard) back()
+    }
+
+    suspend fun findProfessions(query: String, parent: String?, levels: Set<Int>, training: Boolean): List<ProfessionOption> {
+        if (demoActive) return listOf(
+            ProfessionOption("1", "26212", "Berufe in der Bauelektrik – Fachkräfte"),
+            ProfessionOption("2", "83112", "Kinderbetreuung und -erziehung"),
+            ProfessionOption("3", "63301", "Berufe im Gastronomieservice"),
+        ).filter { it.name.contains(query, ignoreCase = true) || it.code.startsWith(query) }
+        return client.professionCatalog(_state.value.professionSid, query, parent, levels, training)
+    }
+
+    suspend fun findProfileLocations(query: String): List<FilterOption> =
+        if (demoActive) listOf(FilterOption("1206NW31", "Minden-Lübbecke")).filter { it.name.contains(query, true) }
+        else client.profileLocations(_state.value.professionSid, query)
+
+    fun saveProfessionProfile() {
+        val current = _state.value
+        if (current.busy || current.batch?.running == true) return
+        val draft = current.professionDraft ?: return
+        val baseline = current.professionSaved ?: return
+        val patch = draft.patchFrom(baseline)
+        if (patch.isEmpty()) return
+        if (demoActive) {
+            _state.update { it.copy(professionSaved = draft, info = "Berufsprofil im Demo-Modus übernommen") }
+            return
+        }
+        withSession { token ->
+            val lang = _state.value.language
+            if (!client.saveEditor(token, patch, lang)) throw JobnetException("Berufsprofil konnte nicht gespeichert werden.")
+            val saved = reloadQuietly { client.readEditor(token, lang) }?.let(::ProfessionProfile) ?: draft
+            val pending = draft.patchFrom(saved).filterKeys { it in patch.keys }
+            val remaining = ProfessionProfile(JsonObject(saved.values + pending))
+            _state.update {
+                it.copy(
+                    professionSaved = saved, professionDraft = remaining, resume = saved.values,
+                    info = if (pending.isEmpty()) "Berufsprofil gespeichert" else null,
+                    error = if (pending.isEmpty()) null else "Jobnet hat nicht alle Änderungen übernommen.",
+                )
+            }
+            jobsRevision++
+            val refreshed = reloadQuietly { client.jobsPage(token, filters = _state.value.jobFilterSelection) }
+            if (refreshed != null) applyJobsPage(refreshed, replace = true)
+            else _state.update { it.copy(jobs = emptyList(), jobsTotal = 0, jobsNextOffset = null) }
+        }
     }
 
     // ---- Resume editor ----
@@ -1602,6 +1783,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         kind = kind,
         job = JobSnapshot(
             id = job.id,
+            source = job.source,
             title = job.position.orEmpty(),
             company = job.companyName.orEmpty(),
             location = job.location.orEmpty(),
@@ -2801,6 +2983,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun expire() {
+        searchDetail?.cancel()
+        jobSearch.reset()
         jobsRevision++
         batchJob?.cancel()
         closeChat()

@@ -22,6 +22,12 @@ import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Tab
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import de.pierelucas.openjobnet.api.JobSource
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Card
@@ -65,6 +71,7 @@ import de.pierelucas.openjobnet.ui.theme.OpenJobnetTheme
 @Composable
 fun AppRoot(vm: AppViewModel) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val search by vm.searchResults.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     // A batch send only runs while the app is open, so the screen stays on meanwhile.
     val view = androidx.compose.ui.platform.LocalView.current
@@ -76,7 +83,7 @@ fun AppRoot(vm: AppViewModel) {
 
     LaunchedEffect(state.auth, state.route, state.error, state.info) {
         if (state.auth != AuthState.SignedIn) return@LaunchedEffect
-        val message = state.error.takeUnless { state.route == Route.Jobs || state.route is Route.JobDetail }
+        val message = state.error.takeUnless { state.route == Route.Jobs || state.route is Route.JobDetail || state.route == Route.ProfessionProfile }
             ?: state.info ?: return@LaunchedEffect
         snackbar.showSnackbar(message)
         vm.dismissMessage()
@@ -97,13 +104,19 @@ fun AppRoot(vm: AppViewModel) {
         }
 
         val jobsListState = rememberLazyListState()
+        val searchListState = rememberLazyListState()
+        var jobsTab by rememberSaveable { mutableIntStateOf(0) }
+        LaunchedEffect(jobsTab, state.route) {
+            if (jobsTab == 1 && state.route == Route.Jobs) vm.startJobSearch()
+        }
         val route = state.route
         val topLevel = route == Route.Jobs || route == Route.Applications ||
             route == Route.Notepad || route == Route.Messages || route == Route.More
         val showBottomBar = topLevel
         val showBack = !topLevel
         val handlesBack = route != Route.Jobs
-        val appliedIds = state.applications.filter { it.isSent }.map { it.job.id }.toSet()
+        val applied = state.applications.filter { it.isSent }.groupBy { it.job.source }
+        val appliedIds = applied[JobSource.Jobagent].orEmpty().map { it.job.id }.toSet()
 
         BackHandler(enabled = handlesBack) { vm.back() }
 
@@ -208,40 +221,71 @@ fun AppRoot(vm: AppViewModel) {
                 }
                 Column(Modifier.weight(1f)) {
                     when (route) {
-                        Route.Jobs -> JobsScreen(
-                            jobs = state.visibleJobs,
-                            query = state.jobQuery,
-                            filters = state.jobFilters,
-                            busy = state.busy || state.batch?.let { it.running && it.mode == BatchMode.LoadJobs } == true,
-                            error = state.error,
-                            onQuery = vm::setQuery,
-                            onRefresh = vm::loadJobs,
-                            onOpen = { vm.navigate(Route.JobDetail(it)) },
-                            onApplyFilters = vm::applyJobFilters,
-                            onClearFilters = vm::clearJobFilters,
-                            total = state.jobsTotal,
-                            loadedCount = state.jobs.size,
-                            listState = jobsListState,
-                            hasMore = state.jobsNextOffset != null,
-                            onLoadMore = vm::loadMoreJobs,
-                            appliedIds = appliedIds,
-                            selectedFilters = state.jobFilterSelection.ifEmpty { state.jobFilters?.selected.orEmpty() },
-                            onDismiss = vm::dismissMessage,
-                        )
+                        Route.Jobs -> {
+                            PrimaryTabRow(selectedTabIndex = jobsTab) {
+                                Tab(selected = jobsTab == 0, onClick = { jobsTab = 0 }, text = { Text("Für mich") })
+                                Tab(selected = jobsTab == 1, onClick = { jobsTab = 1 }, text = { Text("Jobsuche") })
+                            }
+                            if (jobsTab == 0) JobsScreen(
+                                jobs = state.visibleJobs,
+                                query = state.jobQuery,
+                                filters = state.jobFilters,
+                                busy = state.busy || state.batch?.let { it.running && it.mode == BatchMode.LoadJobs } == true,
+                                error = state.error,
+                                onQuery = vm::setQuery,
+                                onRefresh = vm::loadJobs,
+                                onOpen = { vm.navigate(Route.JobDetail(it)) },
+                                onApplyFilters = vm::applyJobFilters,
+                                onClearFilters = vm::clearJobFilters,
+                                total = state.jobsTotal,
+                                loadedCount = state.jobs.size,
+                                listState = jobsListState,
+                                hasMore = state.jobsNextOffset != null,
+                                onLoadMore = vm::loadMoreJobs,
+                                appliedIds = appliedIds,
+                                selectedFilters = state.jobFilterSelection.ifEmpty { state.jobFilters?.selected.orEmpty() },
+                                onDismiss = vm::dismissMessage,
+                            ) else JobsScreen(
+                                jobs = search.jobs,
+                                query = search.query,
+                                filters = search.options,
+                                busy = search.busy || !search.started,
+                                error = search.error,
+                                onQuery = vm::searchJobs,
+                                onRefresh = vm::refreshJobSearch,
+                                onOpen = vm::openSearchJob,
+                                onApplyFilters = vm::setSearchFilters,
+                                onClearFilters = { vm.setSearchFilters(emptyMap()) },
+                                total = search.count,
+                                listState = searchListState,
+                                hasMore = search.nextPage != null,
+                                onLoadMore = vm::loadMoreSearchJobs,
+                                appliedIds = applied[JobSource.Jobnews].orEmpty().map { it.job.id }.toSet(),
+                                selectedFilters = search.filters,
+                                onDismiss = vm::dismissSearchError,
+                                onLookupLocation = vm::searchJobLocations,
+                            )
+                        }
                         is Route.JobDetail -> JobDetailScreen(
                             job = route.job,
                             busy = state.busy,
                             error = state.error,
-                            applied = route.job.id in appliedIds,
+                            applied = applied[route.job.source].orEmpty().any { it.job.id == route.job.id },
                             llmConfigured = state.llmEnabled && state.llmConfigured,
                             smtpCleartext = state.smtpSecurity == de.pierelucas.openjobnet.session.SmtpSecurity.None,
                             onSeen = { vm.markSeen(route.job) },
                             onApply = { vm.startFromJob(route.job, DraftKind.Application, true) },
                             onDraft = { vm.startFromJob(route.job, DraftKind.Application, false) },
                             onLetter = { vm.startFromJob(route.job, DraftKind.Letter, false) },
-                            onOpenAd = { route.job.adUrl?.let(vm::openJobAd) },
+                            onOpenAd = { vm.openJobAd(route.job) },
                             onAddToNotepad = { vm.addToNotepad(route.job) },
                             onDismiss = vm::dismissMessage,
+                            onRemoveBookmark = if (route.job.source == JobSource.Jobnews) {
+                                { vm.removeJobnewsBookmark(route.job) }
+                            } else null,
+                            onRetryDetail = if (route.job.source == JobSource.Jobnews && route.job.raw == null) {
+                                { vm.openSearchJob(route.job) }
+                            } else null,
                         )
                         is Route.JobAd -> WebContentScreen(
                             url = route.url,
@@ -351,6 +395,7 @@ fun AppRoot(vm: AppViewModel) {
                             draftCount = state.applications.size,
                             documentCount = state.documents.size,
                             onResume = { vm.navigate(Route.Resume) },
+                            onProfessionProfile = { vm.navigate(Route.ProfessionProfile) },
                             onQuestionnaire = { vm.navigate(Route.Questionnaire) },
                             onDocuments = { vm.navigate(Route.Documents) },
                             onChat = { vm.navigate(Route.Chat) },
@@ -361,6 +406,29 @@ fun AppRoot(vm: AppViewModel) {
                             onDeleteAccount = vm::deleteAccount,
                             onLogout = vm::logout,
                         )
+                        Route.ProfessionProfile -> {
+                            ProfessionProfileScreen(
+                                profile = state.professionDraft,
+                                dirty = state.professionDraft != state.professionSaved,
+                                busy = state.busy || state.batch?.running == true,
+                                error = state.error,
+                                onChange = vm::editProfessionProfile,
+                                onSave = vm::saveProfessionProfile,
+                                onRefresh = vm::loadProfessionProfile,
+                                onDismissError = vm::dismissMessage,
+                                findProfessions = vm::findProfessions,
+                                findLocations = vm::findProfileLocations,
+                            )
+                            if (state.discardProfessionChanges) {
+                                androidx.compose.material3.AlertDialog(
+                                    onDismissRequest = { vm.closeProfessionDiscard(false) },
+                                    title = { Text("Änderungen verwerfen?") },
+                                    text = { Text("Deine Änderungen am Berufsprofil sind noch nicht gespeichert.") },
+                                    confirmButton = { androidx.compose.material3.TextButton(onClick = { vm.closeProfessionDiscard(true) }) { Text("Verwerfen") } },
+                                    dismissButton = { androidx.compose.material3.TextButton(onClick = { vm.closeProfessionDiscard(false) }) { Text("Weiter bearbeiten") } },
+                                )
+                            }
+                        }
                         Route.Resume -> ResumeScreen(
                             resume = state.resume,
                             busy = state.busy,
@@ -398,6 +466,8 @@ fun AppRoot(vm: AppViewModel) {
                             onStatus = vm::setNotepadFilter,
                             onOpen = { vm.navigate(Route.NotepadDetail(it.id)) },
                             onDismiss = vm::dismissMessage,
+                            localJobs = if (state.notepadFilter == 0) vm.jobnewsBookmarks() else emptyList(),
+                            onOpenLocalJob = vm::openSearchJob,
                         )
                         is Route.NotepadDetail -> NotepadDetailScreen(
                             row = state.notepadDetail,
@@ -631,6 +701,7 @@ private fun routeTitle(route: Route): String = when (route) {
     Route.Account -> "Konto"
     Route.More -> "Mehr"
     Route.Resume -> "Profil und Lebenslauf"
+    Route.ProfessionProfile -> "Berufsprofil"
     Route.Questionnaire -> "Fragebogen"
     Route.Privacy -> "Datenschutz und Impressum"
     Route.Settings -> "Einstellungen"
