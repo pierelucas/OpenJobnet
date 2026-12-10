@@ -329,7 +329,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val detail = jobSearch.detail(job)
                 ensureActive()
-                updateSearchDetail(detail) { it.copy(raw = detail.raw, contact = detail.contact) }
+                updateJobDetails(detail) { it.copy(raw = detail.raw, contact = detail.contact) }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -342,18 +342,21 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun updateSearchDetail(job: JobModel, update: (JobModel) -> JobModel) {
+    private fun updateJobDetails(job: JobModel, update: (JobModel) -> JobModel) {
         _state.update { current ->
-            val route = current.route as? Route.JobDetail
-            if (route?.job?.source == job.source && route.job.id == job.id) {
-                current.copy(route = Route.JobDetail(update(route.job)))
-            } else current
+            fun updateRoute(route: Route): Route {
+                val detail = route as? Route.JobDetail ?: return route
+                return if (detail.job.source == job.source && detail.job.id == job.id) {
+                    Route.JobDetail(update(detail.job))
+                } else route
+            }
+            current.copy(route = updateRoute(current.route), backStack = current.backStack.map(::updateRoute))
         }
     }
 
     fun removeJobnewsBookmark(job: JobModel) {
         jobSearch.removeBookmark(job)
-        updateSearchDetail(job) { it.copy(inNotepad = false) }
+        updateJobDetails(job) { it.copy(inNotepad = false) }
     }
 
     private val _state = MutableStateFlow(
@@ -746,6 +749,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _state.update {
             if (it.jobFilterSelection == filters) it else it.copy(
                 jobFilterSelection = filters,
+                jobFilters = it.jobFilters?.copy(selected = filters),
                 jobs = emptyList(),
                 jobsTotal = 0,
                 jobsNextOffset = null,
@@ -764,7 +768,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun addToNotepad(job: JobModel) {
         if (job.source == JobSource.Jobnews) {
             jobSearch.mark(job, bookmark = true)
-            updateSearchDetail(job) { it.copy(inNotepad = true) }
+            updateJobDetails(job) { it.copy(inNotepad = true) }
             _state.update { it.copy(info = "Lokal im Notizblock gespeichert") }
             return
         }
@@ -774,12 +778,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
         withSession { token ->
             client.addJobToNotepad(token, job.id)
+            updateJobDetails(job) { it.copy(inNotepad = true) }
             _state.update { current ->
                 current.copy(
                     jobs = current.jobs.map { if (it.id == job.id) it.copy(inNotepad = true) else it },
-                    route = (current.route as? Route.JobDetail)?.let {
-                        Route.JobDetail(it.job.copy(inNotepad = true))
-                    } ?: current.route,
                     info = "Im Notizblock gespeichert",
                 )
             }
@@ -830,7 +832,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun markSeen(job: JobModel) {
         if (job.source == JobSource.Jobnews) {
             jobSearch.mark(job, bookmark = false)
-            updateSearchDetail(job) { it.copy(seen = true) }
+            updateJobDetails(job) { it.copy(seen = true) }
             return
         }
         if (demoActive) {
@@ -848,15 +850,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun markSeenRemote(job: JobModel) = withSession { token ->
         client.markSeen(token, job.id)
+        updateJobDetails(job) { it.copy(seen = true) }
         _state.update { current ->
-            current.copy(
-                jobs = current.jobs.map { if (it.id == job.id) it.copy(seen = true) else it },
-                route = if ((current.route as? Route.JobDetail)?.job?.id == job.id) {
-                    Route.JobDetail(job.copy(seen = true))
-                } else {
-                    current.route
-                },
-            )
+            current.copy(jobs = current.jobs.map { if (it.id == job.id) it.copy(seen = true) else it })
         }
     }
 

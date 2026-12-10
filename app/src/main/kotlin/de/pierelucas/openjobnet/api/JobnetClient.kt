@@ -106,7 +106,7 @@ class JobnetClient(
             jobs = jobs,
             count = root?.int("count") ?: jobs.size,
             filters = root?.get("filters")?.let { parseJobFilters(it, filters) },
-            nextOffset = root?.string("next_url")?.let { nextOffsetOf(it) },
+            nextOffset = root?.string("next_url")?.let(::nextOffsetOf)?.takeIf { it > offset && jobs.isNotEmpty() },
         )
     }
 

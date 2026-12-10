@@ -109,6 +109,22 @@ class JobnetClientTest {
     }
 
     @Test
+    fun jobsPageStopsOnRepeatingOrEmptyNextPage() = runBlocking {
+        server.enqueue(MockResponse.Builder().body(
+            """{"jobs":[{"id":11}],"next_url":"/v1/jobagent/list?offset=12"}""",
+        ).build())
+        server.enqueue(MockResponse.Builder().body(
+            """{"jobs":[],"next_url":"/v1/jobagent/list?offset=24"}""",
+        ).build())
+        server.enqueue(MockResponse.Builder().body(
+            """{"jobs":[{"id":12}],"next_url":"/v1/jobagent/list?offset=24"}""",
+        ).build())
+        assertEquals(null, client.jobsPage("t", offset = 12).nextOffset)
+        assertEquals(null, client.jobsPage("t", offset = 12).nextOffset)
+        assertEquals(24, client.jobsPage("t", offset = 12).nextOffset)
+    }
+
+    @Test
     fun jobsUnescapeRepeatedEntities() = runBlocking {
         server.enqueue(
             MockResponse.Builder()

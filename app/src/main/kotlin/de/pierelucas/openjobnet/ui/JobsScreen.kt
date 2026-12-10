@@ -121,7 +121,9 @@ fun JobsScreen(
                     if (selectedFilters.isNotEmpty()) {
                         TextButton(onClick = onClearFilters, enabled = !busy) { Text("Zurücksetzen") }
                     }
-                    TextButton(onClick = onRefresh, enabled = !busy) { Text("Aktualisieren") }
+                    TextButton(onClick = onRefresh, enabled = !busy) {
+                        Text(if (error != null && jobs.isEmpty()) "Erneut versuchen" else "Aktualisieren")
+                    }
                 }
             }
         }
@@ -134,6 +136,7 @@ fun JobsScreen(
             item {
                 Text(
                     when {
+                        busy && loadedCount == 0 -> "Stellen werden geladen …"
                         query.isNotBlank() && onLookupLocation == null -> "${jobs.size} Treffer in $loadedCount geladenen Stellen"
                         total > loadedCount -> "$loadedCount von $total Stellen geladen"
                         else -> "${jobs.size} Stellen"
@@ -151,9 +154,10 @@ fun JobsScreen(
                         Icons.Default.List,
                         if (query.isBlank()) "Keine Stellen" else "Keine Treffer",
                         when {
-                            query.isBlank() -> "Aktualisiere die Liste oder ändere die Filter."
-                            hasMore -> "Lade weitere Stellen, um die Suche fortzusetzen."
-                            else -> "Ändere den Suchbegriff, um weitere Treffer zu finden."
+                            hasMore -> "Weitere Stellen laden, um die Suche fortzusetzen."
+                            selectedFilters.isNotEmpty() -> "Ändere die Filter oder setze sie zurück."
+                            query.isNotBlank() -> "Versuche einen anderen Suchbegriff."
+                            else -> "Aktualisiere die Liste, um nach neuen Stellen zu suchen."
                         },
                     )
                 }

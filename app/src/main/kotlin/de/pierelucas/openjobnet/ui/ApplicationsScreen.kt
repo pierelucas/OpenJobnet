@@ -128,6 +128,7 @@ fun ApplicationsScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DraftListScreen(
     kind: DraftKind,
@@ -199,7 +200,7 @@ fun DraftListScreen(
             }
             Spacer(Modifier.height(8.dp))
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DraftFilter.entries.forEach { entry ->
                 if (kind == DraftKind.Letter && entry == DraftFilter.Sent) return@forEach
                 FilterChip(
@@ -269,11 +270,16 @@ fun DraftListScreen(
         if (visible.isEmpty()) {
             EmptyState(
                 Icons.Default.Email,
-                if (kind == DraftKind.Application) "Keine Bewerbungen" else "Keine Anschreiben",
-                if (kind == DraftKind.Application) {
-                    "Öffne eine Stelle und nutze „1-Klick bewerben“, „Entwurf“ oder „Nur Anschreiben“, oder lass oben für alle Stellen Entwürfe generieren."
-                } else {
-                    "Öffne eine Stelle und wähle „Nur Anschreiben“."
+                when {
+                    filter == DraftFilter.Sent -> "Keine gesendeten Bewerbungen"
+                    kind == DraftKind.Application && filter == DraftFilter.Open -> "Keine offenen Bewerbungen"
+                    kind == DraftKind.Application -> "Keine Bewerbungen"
+                    else -> "Keine Anschreiben"
+                },
+                when {
+                    drafts.isNotEmpty() -> "Wähle „Alle“, um deine vorhandenen Einträge zu sehen."
+                    kind == DraftKind.Application -> "Öffne eine Stelle und wähle „Entwurf“, um eine Bewerbung vorzubereiten."
+                    else -> "Öffne eine Stelle und wähle „Nur Anschreiben“."
                 },
             )
         } else {

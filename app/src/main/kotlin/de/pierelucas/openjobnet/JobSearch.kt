@@ -53,12 +53,13 @@ internal class JobSearch(
     fun query(value: String) {
         if (state.value.query == value) return
         state.update { it.copy(query = value) }
-        fetch(1, debounce = true)
+        fetch(1, replaceCriteria = true, debounce = true)
     }
 
     fun filters(value: Map<String, String>) {
+        if (state.value.filters == value) return
         state.update { it.copy(filters = value) }
-        refresh()
+        fetch(1, replaceCriteria = true)
     }
 
     fun refresh() = fetch(1)
@@ -77,20 +78,21 @@ internal class JobSearch(
         state.value = JobSearchState()
     }
 
-    private fun fetch(page: Int, debounce: Boolean = false) {
+    private fun fetch(page: Int, replaceCriteria: Boolean = false, debounce: Boolean = false) {
         request?.cancel()
         val snapshot = state.value
-        state.value = if (page == 1) {
+        state.value = if (replaceCriteria) {
             snapshot.copy(jobs = emptyList(), count = 0, nextPage = null, busy = true, error = null, started = true)
         } else {
-            snapshot.copy(busy = true, error = null)
+            snapshot.copy(busy = true, error = null, started = true)
         }
         request = scope.launch {
             try {
                 if (debounce) delay(350)
                 val response = if (demo()) demoPage(snapshot, page) else client.search(snapshot.query.trim(), snapshot.filters, page)
                 ensureActive()
-                val jobs = JobPager.merge(if (page == 1) emptyList() else snapshot.jobs, response.jobs.map(::withFlags))
+                val existing = if (page == 1) emptyList() else state.value.jobs
+                val jobs = JobPager.merge(existing, response.jobs.map(::withFlags))
                 val options = response.filters?.let { available ->
                     val previous = snapshot.options
                     available.copy(

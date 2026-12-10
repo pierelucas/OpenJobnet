@@ -123,9 +123,9 @@ fun ProfessionProfileScreen(
                             )
                             Text("Der Jobagent verwendet diese Auswahl für „Für mich“.")
                             Button(
-                                enabled = !busy && profile.occupations.size < ProfessionProfile.LIMIT,
+                                enabled = !busy,
                                 onClick = { professionPicker = true },
-                            ) { Text("Beruf hinzufügen") }
+                            ) { Text(if (profile.occupations.size < ProfessionProfile.LIMIT) "Beruf hinzufügen" else "Berufsauswahl bearbeiten") }
                         }
                         items(profile.occupations) { row ->
                             val code = row.field("group").orEmpty()

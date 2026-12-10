@@ -216,7 +216,7 @@ fun AppRoot(vm: AppViewModel) {
                         onClose = vm::clearBatch,
                     )
                 }
-                if (state.busy) {
+                if (state.busy || (route == Route.Jobs && jobsTab == 1 && search.busy)) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
                 Column(Modifier.weight(1f)) {
@@ -226,45 +226,47 @@ fun AppRoot(vm: AppViewModel) {
                                 Tab(selected = jobsTab == 0, onClick = { jobsTab = 0 }, text = { Text("Für mich") })
                                 Tab(selected = jobsTab == 1, onClick = { jobsTab = 1 }, text = { Text("Jobsuche") })
                             }
-                            if (jobsTab == 0) JobsScreen(
-                                jobs = state.visibleJobs,
-                                query = state.jobQuery,
-                                filters = state.jobFilters,
-                                busy = state.busy || state.batch?.let { it.running && it.mode == BatchMode.LoadJobs } == true,
-                                error = state.error,
-                                onQuery = vm::setQuery,
-                                onRefresh = vm::loadJobs,
-                                onOpen = { vm.navigate(Route.JobDetail(it)) },
-                                onApplyFilters = vm::applyJobFilters,
-                                onClearFilters = vm::clearJobFilters,
-                                total = state.jobsTotal,
-                                loadedCount = state.jobs.size,
-                                listState = jobsListState,
-                                hasMore = state.jobsNextOffset != null,
-                                onLoadMore = vm::loadMoreJobs,
-                                appliedIds = appliedIds,
-                                selectedFilters = state.jobFilterSelection.ifEmpty { state.jobFilters?.selected.orEmpty() },
-                                onDismiss = vm::dismissMessage,
-                            ) else JobsScreen(
-                                jobs = search.jobs,
-                                query = search.query,
-                                filters = search.options,
-                                busy = search.busy || !search.started,
-                                error = search.error,
-                                onQuery = vm::searchJobs,
-                                onRefresh = vm::refreshJobSearch,
-                                onOpen = vm::openSearchJob,
-                                onApplyFilters = vm::setSearchFilters,
-                                onClearFilters = { vm.setSearchFilters(emptyMap()) },
-                                total = search.count,
-                                listState = searchListState,
-                                hasMore = search.nextPage != null,
-                                onLoadMore = vm::loadMoreSearchJobs,
-                                appliedIds = applied[JobSource.Jobnews].orEmpty().map { it.job.id }.toSet(),
-                                selectedFilters = search.filters,
-                                onDismiss = vm::dismissSearchError,
-                                onLookupLocation = vm::searchJobLocations,
-                            )
+                            androidx.compose.runtime.key(jobsTab) {
+                                if (jobsTab == 0) JobsScreen(
+                                    jobs = state.visibleJobs,
+                                    query = state.jobQuery,
+                                    filters = state.jobFilters,
+                                    busy = state.busy || state.batch?.let { it.running && it.mode == BatchMode.LoadJobs } == true,
+                                    error = state.error,
+                                    onQuery = vm::setQuery,
+                                    onRefresh = vm::loadJobs,
+                                    onOpen = { vm.navigate(Route.JobDetail(it)) },
+                                    onApplyFilters = vm::applyJobFilters,
+                                    onClearFilters = vm::clearJobFilters,
+                                    total = state.jobsTotal,
+                                    loadedCount = state.jobs.size,
+                                    listState = jobsListState,
+                                    hasMore = state.jobsNextOffset != null,
+                                    onLoadMore = vm::loadMoreJobs,
+                                    appliedIds = appliedIds,
+                                    selectedFilters = state.jobFilterSelection.ifEmpty { state.jobFilters?.selected.orEmpty() },
+                                    onDismiss = vm::dismissMessage,
+                                ) else JobsScreen(
+                                    jobs = search.jobs,
+                                    query = search.query,
+                                    filters = search.options,
+                                    busy = search.busy || !search.started,
+                                    error = search.error,
+                                    onQuery = vm::searchJobs,
+                                    onRefresh = vm::refreshJobSearch,
+                                    onOpen = vm::openSearchJob,
+                                    onApplyFilters = vm::setSearchFilters,
+                                    onClearFilters = { vm.setSearchFilters(emptyMap()) },
+                                    total = search.count,
+                                    listState = searchListState,
+                                    hasMore = search.nextPage != null,
+                                    onLoadMore = vm::loadMoreSearchJobs,
+                                    appliedIds = applied[JobSource.Jobnews].orEmpty().map { it.job.id }.toSet(),
+                                    selectedFilters = search.filters,
+                                    onDismiss = vm::dismissSearchError,
+                                    onLookupLocation = vm::searchJobLocations,
+                                )
+                            }
                         }
                         is Route.JobDetail -> JobDetailScreen(
                             job = route.job,
