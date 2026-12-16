@@ -17,6 +17,9 @@ class OpenJobnetApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // Discard print previews left behind by a killed process.
+        cacheDir.listFiles { _, name -> name.startsWith("postal-") && name.endsWith(".pdf") }
+            ?.forEach { it.delete() }
         tokenStore = TokenStore(this)
         settings = SettingsStore(this)
         secrets = SecretStore(this)

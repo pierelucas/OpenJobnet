@@ -338,6 +338,7 @@ fun JobDetailScreen(
     smtpCleartext: Boolean = false,
     onSeen: () -> Unit,
     onApply: () -> Unit,
+    onPostal: () -> Unit,
     onDraft: () -> Unit,
     onLetter: () -> Unit,
     onOpenAd: () -> Unit,
@@ -458,8 +459,11 @@ fun JobDetailScreen(
             modifier = Modifier.fillMaxWidth(),
         ) { Text("1-Klick bewerben") }
         if (primaryEmail == null) {
+            OutlinedButton(onClick = onPostal, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                Text("Briefbewerbung erstellen")
+            }
             Text(
-                "1-Klick braucht eine E-Mail-Adresse. Nutze „Entwurf erstellen“ und trage sie ein.",
+                "Keine E-Mail hinterlegt. Erstelle eine Briefbewerbung oder ergänze die E-Mail im Entwurf.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp),

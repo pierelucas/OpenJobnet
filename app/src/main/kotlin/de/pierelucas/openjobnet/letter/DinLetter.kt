@@ -207,11 +207,20 @@ object DinLetter {
                 // Zusatz- und Vermerkzone: return address, 8 pt, directly above the address zone
                 val rp = paint(8f).apply { flags = flags or Paint.UNDERLINE_TEXT_FLAG }
                 val ret = fitted(LetterLines.returnAddress(profile), rp, pt(Din5008.ADDRESS_WIDTH - Din5008.ADDRESS_INSET - 1), 7f)
+                if (draft.postal.enabled) require(ret == LetterLines.returnAddress(profile)) {
+                    "Bitte Absender verkürzen. Die Rücksendezeile ist zu lang."
+                }
                 text(c, ret, rp, left, pt(f.addressZoneTop) - rp.fontSpacing - pt(0.8))
                 // Anschriftzone: up to six lines on the 4.23 mm grid
                 var ay = pt(f.addressZoneTop) + pt(0.6)
                 val aw = pt(Din5008.ADDRESS_WIDTH - Din5008.ADDRESS_INSET - 1)
-                wrapLines(LetterLines.recipientLines(draft.job, 99), paint(11f), aw, 6).forEach { line ->
+                val recipient = if (draft.postal.enabled) draft.postal.address.lines else LetterLines.recipientLines(draft.job, 99)
+                val lines = wrapLines(recipient, paint(11f), aw, 6)
+                if (draft.postal.enabled) require(lines.last() == draft.postal.address.lines.last() &&
+                    lines.all { paint(11f).measureText(it) <= aw }) {
+                    "Bitte Anschrift verkürzen. Sie passt nicht ins Adressfenster."
+                }
+                lines.forEach { line ->
                     val p = paint(11f)
                     text(c, fitted(line, p, aw, 8.5f), p, left, ay)
                     ay += pt(Din5008.LINE)
@@ -501,7 +510,7 @@ object DinLetter {
                         }
                         followHeader(c, page, total)
                     }
-                    foldMarks(c)
+                    if (!draft.postal.enabled) foldMarks(c)
                     slices.filter { it.page == page }.forEach { s ->
                         val item = items[s.block]
                         val l = item.layout

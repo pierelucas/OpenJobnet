@@ -91,6 +91,10 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.io.File
 import java.util.UUID
+import de.pierelucas.openjobnet.postal.*
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 
 enum class AuthState { SignedOut, SignedIn, Expired }
 
@@ -129,6 +133,7 @@ sealed interface Route {
 
 data class EditorState(
     val draftId: String,
+    val postal: Postal = Postal(),
     val recipient: String = "",
     val subject: String = "",
     val letterText: String = "",
@@ -436,6 +441,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Bottom bar. Clears the stack, so these screens are roots. */
     fun selectTab(route: Route) {
+        if (_state.value.route is Route.DraftDetail) saveEditor()
         _state.update { it.copy(route = route, backStack = emptyList()) }
         loadTab(route)
     }
@@ -1531,6 +1537,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        dismissReview()
         closeChat()
         super.onCleared()
     }
@@ -1803,12 +1810,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             "Anschreiben"
         },
+        postal = Postal(address = Address(company = job.companyName.orEmpty()), options = printDefaults),
         attachmentIds = settings.defaultAttachmentIds,
     )
 
-    fun startFromJob(job: JobModel, kind: DraftKind, sendNow: Boolean) {
+    fun startFromJob(job: JobModel, kind: DraftKind, sendNow: Boolean, byPost: Boolean = false) {
         if (_state.value.busy) return
-        val draft = newDraft(job, kind)
+        val draft = newDraft(job, kind).let { it.copy(postal = it.postal.copy(enabled = byPost)) }
         viewModelScope.launch {
             addDraft(draft)
             openDraft(draft.id)
@@ -1831,6 +1839,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openDraft(id: String) {
+        postalMessage = null
         val draft = _state.value.drafts.firstOrNull { it.id == id } ?: return
         _state.update {
             it.copy(
@@ -1838,6 +1847,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 route = Route.DraftDetail(id),
                 editor = EditorState(
                     draftId = id,
+                    postal = draft.postal,
                     recipient = draft.recipient,
                     subject = draft.subject,
                     letterText = draft.letterText,
@@ -1847,6 +1857,178 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 ),
             )
         }
+    }
+
+    internal var postalAccess by mutableStateOf(secrets.postalCredentials())
+        private set
+    val printDefaults get() = secrets.printDefaults()
+    var postalBusy by mutableStateOf(false)
+        private set
+    var postalMessage by mutableStateOf<String?>(null)
+        private set
+    var review by mutableStateOf<Review?>(null)
+        private set
+
+    class Review(val editor: EditorState, val print: PrintFile, val auth: Credentials, val price: Int?, val balance: Int?)
+
+    fun dismissReview() {
+        review?.print?.file?.delete()
+        review = null
+    }
+
+
+    private fun postalTask(block: suspend () -> Unit) {
+        if (postalBusy) return
+        postalBusy = true
+        postalMessage = null
+        viewModelScope.launch {
+            try {
+                block()
+            } catch (e: Exception) {
+                postalMessage = when (e) {
+                    is IllegalStateException, is IllegalArgumentException -> e.message?.takeIf {
+                        it.startsWith("LetterXpress") || it.startsWith("Bitte") || it.startsWith("Auftrag") ||
+                            it.startsWith("Druckdatei") || it.startsWith("Anlage") || it.contains("bereitstellen")
+                    }
+                    else -> null
+                } ?: "Brief nicht verarbeitet. Verbindung, Zugang und PDF-Anlagen prüfen."
+            } finally {
+                postalBusy = false
+            }
+        }
+    }
+
+    fun savePostal(user: String, key: String, test: Boolean, options: PrintOptions) {
+        secrets.savePostal(user.trim(), key.trim(), test, options)
+        postalAccess = secrets.postalCredentials()
+        postalMessage = "Briefversand gespeichert"
+    }
+
+    fun checkBalance() = postalTask {
+        check(!demoActive) { "Bitte außerhalb der Demo testen." }
+        val balance = withContext(Dispatchers.IO) { LetterXpress(postalAccess).balance() }
+        postalMessage = "Verbunden · Guthaben ${euro(balance)}"
+    }
+
+    fun editPostal(postal: Postal) {
+        if (postalBusy || _state.value.editor?.postal?.locked == true) return
+        postalMessage = null
+        updateEditor { it.copy(postal = postal) }
+        saveEditor()
+    }
+
+    fun copyTestDraft() {
+        val current = _state.value.editor ?: return
+        val draft = _state.value.drafts.singleOrNull { it.id == current.draftId } ?: return
+        if (draft.postal.order?.test != true || postalBusy) return
+        viewModelScope.launch {
+            val copy = draft.copy(id = UUID.randomUUID().toString(), createdAt = System.currentTimeMillis(),
+                updatedAt = System.currentTimeMillis(), postal = draft.postal.copy(order = null))
+            addDraft(copy)
+            openDraft(copy.id)
+        }
+    }
+
+    fun preparePostal(quote: Boolean) = postalTask {
+        val editor = requireNotNull(_state.value.editor)
+        val profile = settings.profile()
+        val postal = editor.postal
+        require(postal.enabled && !postal.locked && postal.address.valid && postal.address.confirmed) {
+            "Bitte die vollständige Empfängeradresse bestätigen."
+        }
+        require(profile.hasAddress && profile.zip.matches(Regex("[0-9]{5}"))) { "Bitte Absender im Profil vervollständigen." }
+        require(editor.letterText.isNotBlank()) { "Bitte ein Anschreiben eingeben." }
+        persistEditor(editor)
+        val draft = _state.value.drafts.single { it.id == editor.draftId }
+        check(!draft.isSent && draft.postal == postal && draft.kind == DraftKind.Application)
+        val auth = postalAccess
+        val documents = _state.value.documents.associateBy { it.id }
+        val resume = if (JOBNET_CV_ID in editor.attachmentIds) {
+            requireNotNull(ensureResume()) { "Bitte Jobnet-Lebenslauf laden oder abwählen." }
+        } else null
+        val print = withContext(Dispatchers.IO) {
+            var size = 0L
+            val extras = editor.attachmentIds.distinct().sortedBy {
+                when {
+                    it == JOBNET_CV_ID -> 0
+                    documents[it]?.category == DocCategory.OwnCv -> 1
+                    else -> 2
+                }
+            }.map { id ->
+                val pair = if (id == JOBNET_CV_ID) "Lebenslauf.pdf" to ExportService.resumePdfBytes(profile, resume)
+                else {
+                    val doc = requireNotNull(documents[id]) { "Anlage fehlt. Bitte Auswahl prüfen." }
+                    doc.name to requireNotNull(documentStore.bytesFor(doc)) { "Anlage fehlt. Bitte Auswahl prüfen." }
+                }
+                size += pair.second.size
+                require(size <= 12_000_000) { "Anlagen über 12 MB. Bitte verkleinern." }
+                pair
+            }
+            val cover = ExportService.pdfBytes(profile, draft, PdfStyle(), extras.map { it.first }, letterAssets())
+            assemble(getApplication<Application>(), cover, extras)
+        }
+        try {
+            val api = LetterXpress(auth)
+            val priced = quote && !demoActive && auth.configured
+            val price = if (priced) withContext(Dispatchers.IO) { api.price(postal.options, print.pages) } else null
+            val balance = if (priced) withContext(Dispatchers.IO) { api.balance() } else null
+            if (editor == _state.value.editor && _state.value.route == Route.DraftDetail(editor.draftId)) {
+                review = Review(editor, print, auth, price, balance)
+            } else print.file.delete()
+        } catch (e: Exception) {
+            print.file.delete()
+            throw e
+        }
+    }
+
+    private suspend fun recordOrder(id: String, order: Order) {
+        mutateDraft(id) {
+            val sent = !order.test && order.id != null && order.status in listOf("queue", "hold", "done")
+            it.copy(postal = it.postal.copy(order = order), status = if (sent) DraftStatus.Sent else DraftStatus.Draft,
+                sentAt = if (sent) order.created else null, error = null)
+        }
+        updateEditor { if (it.draftId == id) it.copy(postal = it.postal.copy(order = order)) else it }
+    }
+
+    fun submitPostal() = postalTask {
+        val r = requireNotNull(review)
+        val auth = postalAccess
+        val id = r.editor.draftId
+        check(!demoActive && auth.test == r.auth.test && auth.user == r.auth.user && auth.key == r.auth.key)
+        val api = LetterXpress(auth)
+        val options = r.editor.postal.options
+        val price = withContext(Dispatchers.IO) { api.price(options, r.print.pages) }
+        check(price == r.price) { "Bitte erneut prüfen. Der Preis hat sich geändert." }
+        check(auth.test || withContext(Dispatchers.IO) { api.balance() } >= price) { "Bitte Guthaben aufladen." }
+        val bytes = withContext(Dispatchers.IO) { r.print.file.readBytes() }
+        check(review === r && r.editor == _state.value.editor && !r.editor.postal.locked)
+        check(_state.value.drafts.any { it.id == id && !it.isSent && it.postal == r.editor.postal })
+        val pending = Order(UUID.randomUUID().toString(), auth.user, auth.test, r.print.pages, price, System.currentTimeMillis())
+        withContext(NonCancellable) {
+            // Persist the reference before touching the network. A lost response must never enable a second POST.
+            recordOrder(id, pending)
+            dismissReview()
+            try {
+                val result = withContext(Dispatchers.IO) { api.submit(pending, options, bytes) }
+                recordOrder(id, result)
+                postalMessage = if (auth.test) "Testauftrag übertragen. Kein Postversand." else "Auftrag übermittelt."
+            } catch (e: Exception) {
+                postalMessage = "Auftrag unklar. Status aktualisieren und im Konto prüfen. Nicht erneut senden."
+            }
+        }
+    }
+
+    fun updateOrder(cancel: Boolean) = postalTask {
+        val editor = requireNotNull(_state.value.editor)
+        val order = requireNotNull(editor.postal.order)
+        val auth = postalAccess
+        check(!demoActive && auth.user == order.account && auth.test == order.test) {
+            "Bitte dasselbe LetterXpress-Konto und denselben Testmodus verwenden."
+        }
+        val api = LetterXpress(auth)
+        val result = withContext(Dispatchers.IO) { if (cancel) api.cancel(order) else api.refresh(order) }
+        recordOrder(editor.draftId, result)
+        postalMessage = result.label
     }
 
     fun editRecipient(value: String) = updateEditor { it.copy(recipient = value) }
@@ -1881,9 +2063,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun persistEditor(editor: EditorState) {
         mutateDraft(editor.draftId) {
+            if (it.isSent || it.postal.locked) return@mutateDraft it
             // Whoever edits the text has read it: the template flag no longer blocks the batch send.
             val edited = editor.letterText != it.letterText || editor.mailText != it.mailText
             it.copy(
+                postal = editor.postal,
                 recipient = editor.recipient.trim(),
                 subject = editor.subject.trim(),
                 letterText = editor.letterText,
@@ -1938,6 +2122,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deleteDraft(id: String) {
+        if (postalBusy) return
         viewModelScope.launch {
             removeDraft(id)
             _state.update { value ->
@@ -1957,6 +2142,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deleteDrafts(ids: Set<String>) {
+        if (postalBusy) return
         if (ids.isEmpty()) return
         viewModelScope.launch {
             draftMutex.withLock {
@@ -2703,7 +2889,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         var draft = _state.value.drafts.firstOrNull { it.id == id }
             ?: return false
         // A sent application is read-only. Never send it a second time.
-        if (draft.isSent) return false
+        if (draft.isSent || draft.postal.enabled || draft.postal.locked) return false
         if (draft.templateFallback && !allowTemplateText) {
             if (!quiet) {
                 _state.update {
@@ -2731,6 +2917,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             )
             if (outcome == GenOutcome.Failed) return false
             draft = _state.value.drafts.firstOrNull { it.id == id } ?: return false
+            if (draft.postal.enabled || draft.postal.locked) return false
             // Generated just now and the LLM failed: keep it as a draft, send nothing.
             if (draft.templateFallback && !allowTemplateText) return false
         }

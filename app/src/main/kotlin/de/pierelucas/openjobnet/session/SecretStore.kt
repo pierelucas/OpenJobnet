@@ -7,6 +7,26 @@ import androidx.core.content.edit
 class SecretStore(context: Context) {
     private val prefs = openEncryptedPrefs(context, FILE_NAME)
 
+    fun postalCredentials() = de.pierelucas.openjobnet.postal.Credentials(
+        prefs.getString("lxp_user", "").orEmpty(), prefs.getString("lxp_key", "").orEmpty(),
+        prefs.getBoolean("lxp_test", true),
+    )
+
+    fun printDefaults() = de.pierelucas.openjobnet.postal.PrintOptions(
+        prefs.getBoolean("lxp_color", false), prefs.getBoolean("lxp_duplex", false), prefs.getBoolean("lxp_c4", false),
+    )
+
+    fun savePostal(user: String, key: String, test: Boolean, options: de.pierelucas.openjobnet.postal.PrintOptions) {
+        prefs.edit {
+            if (user != postalCredentials().user || key.isNotBlank() || user.isBlank()) putString("lxp_key", key)
+            putString("lxp_user", user)
+            putBoolean("lxp_test", test)
+            putBoolean("lxp_color", options.color)
+            putBoolean("lxp_duplex", options.duplex)
+            putBoolean("lxp_c4", options.c4)
+        }
+    }
+
     var smtpPassword: String
         get() = prefs.getString(KEY_SMTP, "") ?: ""
         set(value) = prefs.edit { putString(KEY_SMTP, value) }

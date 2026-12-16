@@ -20,3 +20,8 @@
 -dontwarn com.google.errorprone.annotations.CheckReturnValue
 -dontwarn com.google.errorprone.annotations.Immutable
 -dontwarn com.google.errorprone.annotations.RestrictedApi
+
+# PDFBox only merges PDFs and embeds JPEGs. Android PdfRenderer displays the result.
+# The optional JPEG 2000 codec is not used by either path.
+-dontwarn com.gemalto.jp2.JP2Decoder
+-dontwarn com.gemalto.jp2.JP2Encoder

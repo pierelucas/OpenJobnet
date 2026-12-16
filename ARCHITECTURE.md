@@ -2,7 +2,7 @@
 
 Stand: 2026-12-06. Gilt für dieses Repo. Es enthält nur die Android-App.
 
-Jobnet-Daten nur über `https://api.job-server.net/v1/`. Chat über `wss://chat.job-server.net/ws/jwt/`. Kein Host `arbeit-im-muehlenkreis.de`, WebView nur für die Stellenanzeige, kein Daemon, keine Portale, kein Hintergrund-Lauf. Bewerbungstext, PDF und Versand entstehen lokal (Vorlage oder LLM, SMTP, App-Speicher).
+Jobnet-Daten nur über `https://api.job-server.net/v1/`. Chat über `wss://chat.job-server.net/ws/jwt/`. Kein Host `arbeit-im-muehlenkreis.de`, WebView nur für die Stellenanzeige, kein Daemon, keine Portale, kein Hintergrund-Lauf. Bewerbungstext, PDF und Versand entstehen lokal (Vorlage oder LLM, SMTP oder LetterXpress, App-Speicher).
 
 Fremde APK: `reference/apk/de.jobnetzwerk.jobnet-4.666.apk`. Nur Vertrag, nicht einbetten, nicht als `applicationId` nutzen.
 
@@ -19,11 +19,11 @@ Fremde APK: `reference/apk/de.jobnetzwerk.jobnet-4.666.apk`. Nur Vertrag, nicht 
 | Sitzung | Access-Token, Refresh-Token, `expires_at` in EncryptedSharedPreferences. Nie Log, nie Backup. |
 | Login | `POST login`, JSON `username`, `password`, `type`=`mobile_android`. |
 | Refresh | `PUT refresh_token` (POST beantwortet der Server mit 405), Körper `token`, `type` leer. 401: ein Refresh, ein Retry, danach Logout. Refresh-Antwort 4xx (außer 408/429) beendet die Sitzung. |
-| Bewerben | Kein Apply-POST. Versand nur per lokalem SMTP an eine Adresse aus den Jobdaten. |
+| Bewerben | Kein Apply-POST. E-Mail über SMTP oder einzelner Inlandsbrief über LetterXpress v3. Der SMTP-Sammelversand überspringt Briefentwürfe. |
 | Texte | Sechs Varianten plus Automatisch (nach Stellentitel). OpenAI-kompatibles `POST {base}/chat/completions`, Basis-URL nur `https://`. Ohne Key oder bei Fehler: lokale Vorlage. |
 | PDF | `android.graphics.pdf.PdfDocument`, A4. DIN 5008 Form A und Form B plus fünf Designs (Modern, Klassisch, Minimal, Seitenleiste, Kompakt). Optional Akzentfarbe und Schrift; DIN bleibt schwarz. Unterschrift und Foto aus lokalen Dokumenten, falls vorhanden. |
 | Persistenz | `filesDir/drafts.json`, `filesDir/documents.json`, Dateien unter `filesDir/documents/`. Atomar über Temp-Datei. Kein Room. |
-| Geheimnisse | `SecretStore`: SMTP-Passwort und LLM-Key, getrennt von den Einstellungen. Von Sicherung und Gerätewechsel ausgeschlossen. |
+| Geheimnisse | `SecretStore`: SMTP-Passwort, LetterXpress-Zugang und LLM-Key, getrennt von den Einstellungen. Von Sicherung und Gerätewechsel ausgeschlossen. |
 | Versandlimit | Sammelversand mit Abstand (Standard 30 s) und Obergrenze (Standard 20 je Lauf). Einzelsendungen ohne diese Grenze. |
 
 ## 2. Jobnet
@@ -80,3 +80,9 @@ Offene Entwürfe sind editierbar und werden nach kurzer Pause gespeichert. Gesen
 - 401 führt zu einem Refresh und einem Retry, nicht zu einer Web-Anmeldung.
 - Tokens nicht in Logcat, Export oder `drafts.json`.
 - `./gradlew :app:testDebugUnitTest :app:assembleDebug` grün.
+
+## Briefversand
+
+Der eigene HTTPS-Client für `api.letterxpress.de/v3` sendet die Authentifizierung im JSON-Body auch bei GET und DELETE. Er verwendet weder Jobnet-Token noch automatische Wiederholungen oder Weiterleitungen. Die Preisabfrage enthält nur Druckoptionen und Seitenzahl. Das vollständige PDF geht erst nach Freigabe an den Dienst. Die lokale Demo blockiert alle LetterXpress-Aufrufe.
+
+`CoverDraft.postal` enthält die bestätigte Adresse, Druckoptionen und die Auftragsreferenz. Vor dem POST wird der unklare Zustand persistiert. Eine fehlende Antwort führt zur manuellen Statusabfrage per Dateiname. Testaufträge bleiben vom Versandstatus getrennt. Die Vorschau verwendet die temporäre Datei aus PDFBox, der Upload dieselben Bytes.

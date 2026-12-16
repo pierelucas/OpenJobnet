@@ -58,6 +58,7 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
+    vm: de.pierelucas.openjobnet.AppViewModel,
     themeMode: ThemeMode,
     accent: Accent,
     letterTemplate: LetterTemplate,
@@ -175,7 +176,7 @@ fun SettingsScreen(
                         SettingsPages.PROFILE to (if (profile.name.isBlank()) "Name und Adresse fehlen noch" else profile.name),
                         SettingsPages.LETTER to ((defaultStyle?.label ?: "Automatisch") + " · " + letterTemplate.label),
                         SettingsPages.LLM to llmStatus,
-                        SettingsPages.SEND to (if (smtpConfigured) "SMTP konfiguriert" else "SMTP fehlt, nötig zum Senden"),
+                        SettingsPages.SEND to (if (smtpConfigured) "SMTP konfiguriert" else "E-Mail und Brief einrichten"),
                         SettingsPages.APP to "",
                     ),
                     onOpen = onSettingsPage,
@@ -444,10 +445,11 @@ fun SettingsScreen(
 
             }
             SettingsPages.SEND -> {
-        Section("SMTP")
+        PostalSettings(vm)
+        Section("E-Mail · SMTP")
         Text(
             (if (smtpConfigured) "Konfiguriert. Versand läuft direkt vom Gerät. "
-            else "Für den Versand nötig. Zugangsdaten liegen im Android-Keystore. ") +
+            else "Für E-Mail nötig. Zugangsdaten liegen im Android-Keystore. ") +
                 "Gmail braucht ein App-Passwort; Microsoft 365 OAuth wird nicht unterstützt.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -717,7 +719,7 @@ object SettingsPages {
         PROFILE -> "Absender und Angaben für den Brief"
         LETTER -> "Textvariante, PDF-Layout, Farbe, Schrift"
         LLM -> "Anbieter, Modell, API-Key"
-        SEND -> "SMTP und Sammelversand"
+        SEND -> "E-Mail, Brief und Sammelversand"
         APP -> "Sprache, Hinweise, Darstellung"
         else -> ""
     }

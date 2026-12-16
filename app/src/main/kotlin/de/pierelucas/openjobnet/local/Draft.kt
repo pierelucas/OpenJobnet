@@ -65,6 +65,7 @@ data class CoverDraft(
      * null: older files from before this field existed; treated as unknown.
      */
     val usedLlm: Boolean? = null,
+    val postal: de.pierelucas.openjobnet.postal.Postal = de.pierelucas.openjobnet.postal.Postal(),
 ) {
     val isSent: Boolean get() = status == DraftStatus.Sent
 }

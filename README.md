@@ -75,22 +75,32 @@ Die Bilder stammen aus dem Debug-Testmodus mit Fantasiedaten (Max Mustermann).
 | **Textvarianten** | Sechs Varianten plus **Automatisch** (nach Stellentitel: Ausbildung, Quereinstieg, Aushilfe/Minijob, sonst Standard). Sachlich-förmlich, Kurz & modern, und die übrigen lassen sich im Editor und in den Einstellungen wählen. |
 | **PDF-Layouts** | DIN 5008 Form A (hochgestelltes Anschriftfeld) und Form B (tiefgestellt, Fensterumschlag). Dazu fünf eigene Designs: Modern, Klassisch (Serif), Minimal, Seitenleiste (optional mit Foto) und Kompakt. Optional Akzentfarbe und Schrift; die DIN-Formen bleiben schwarz. Vorschau vor dem Versand. |
 | **Dokumente** | Jobnet-Lebenslauf, eigene Lebensläufe und weitere Anlagen, Auswahl pro Entwurf oder als Standard. Unterschrift als Bild und Bewerbungsfoto, falls hinterlegt. |
-| **Versand** | Nur per SMTP an eine Adresse aus den Jobdaten, wenn SMTP eingerichtet ist. Sammelversand mit Abstand (Standard 30 Sekunden) und Obergrenze (Standard 20 je Lauf), beides einstellbar. Export einzeln als PDF oder mehrere als ZIP mit `index.csv`. |
+| **Versand** | Per E-Mail über SMTP oder einzeln als Brief über LetterXpress. E-Mail-Sammelversand mit Abstand (Standard 30 Sekunden) und Obergrenze (Standard 20 je Lauf), beides einstellbar. Export einzeln als PDF oder mehrere als ZIP mit `index.csv`. |
 | **KI (optional)** | Ohne Schlüssel gilt die lokale Vorlage. Mit einem OpenAI-kompatiblen, Anthropic- oder Gemini-Zugang (und weiteren HTTPS-Anbietern) formuliert die App den Brief neu. Die Basis-URL muss mit `https://` beginnen. |
 | **Konto** | Profil, Fragebogen, Notizblock und Nachrichten der Beratung. |
 
 Die Einstellungen sind in fünf Unterseiten gegliedert: Profil, Anschreiben, KI zum Schreiben, Versand und App.
 
 ```text
-Jobnet-API  →  Stellenliste  →  Anschreiben  →  PDF  →  SMTP
+Jobnet-API  →  Stellenliste  →  Anschreiben  →  PDF  →  SMTP oder LetterXpress
                      │              │
                      │              └── Anhänge: Lebenslauf, Zeugnisse, eigene Dateien
                      └── bereits beworben: Chip, aus Sammelaktionen ausgenommen
 ```
 
+## Bewerbung per Brief
+
+1. Im Profil die Absenderadresse ergänzen. Unter **Einstellungen → Versand → Briefversand einrichten** Benutzername und API-Schlüssel aus dem [LetterXpress-Konto](https://www.letterxpress.de/versandwege/api) speichern. Der Testmodus ist anfangs aktiv.
+2. Im Bewerbungsentwurf **Brief** wählen und die Anschrift mit der Stellenanzeige abgleichen. Der Arbeitsort kann von der Postanschrift abweichen.
+3. Anlagen auswählen und die **Druckvorschau** prüfen. Das Anschreiben verwendet DIN 5008 B. Unterstützt werden A4-PDFs im Hochformat und Bilder. Für Anlagen und Druckdatei gilt jeweils eine Grenze von 12 MB.
+4. **Brief prüfen** ruft Preis und Guthaben ab. Im Testmodus lädt die Bestätigung das gesamte PDF in den LetterXpress-Warenkorb hoch. Für Tests nur Beispieldaten verwenden. Die lokale Demo überträgt nichts.
+5. Für den echten Versand den Testmodus in den Versandeinstellungen ausschalten und speichern. Erst **Kostenpflichtig senden** beauftragt Druck und Postversand innerhalb Deutschlands.
+
+Den Auftrag im Bewerbungsverlauf öffnen und den Status aktualisieren. Bei unklarer Übermittlung im LetterXpress-Konto nach der angezeigten Referenz suchen. Einen Auftrag nicht doppelt erteilen. Das Löschen eines lokalen Eintrags storniert keinen Auftrag. „Verarbeitet“ bestätigt keinen Zugang beim Empfänger.
+
 ## Datenschutz und Sicherheit
 
-Dateien bleiben im App-Speicher. Zugangstoken, SMTP-Passwort und KI-Schlüssel liegen in verschlüsselten Einstellungen (`EncryptedSharedPreferences`), sind von Sicherung und Gerätewechsel ausgeschlossen und stehen nicht in `drafts.json`.
+Die App speichert Dokumente lokal und überträgt ausgewählte Unterlagen beim Versand. Zugangstoken, SMTP-Passwort, LetterXpress-Zugang und KI-Schlüssel liegen in verschlüsselten Einstellungen (`EncryptedSharedPreferences`), sind von Sicherung und Gerätewechsel ausgeschlossen und stehen nicht in `drafts.json`.
 
 Netzwerkverkehr ist auf HTTPS beschränkt: Cleartext ist systemweit abgeschaltet, LLM-Adressen mit `http://` werden abgewiesen. Die App hat keinen eigenen Server und keinen Hintergrunddienst.
 

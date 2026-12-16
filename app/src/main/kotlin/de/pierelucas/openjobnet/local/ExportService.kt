@@ -75,6 +75,11 @@ object ExportService {
     }
 
     fun mailText(draft: CoverDraft): String = buildString {
+        if (draft.postal.enabled) {
+            appendLine("Brief · ${draft.postal.summary}")
+            draft.postal.address.lines.forEach { appendLine(it) }
+            return@buildString
+        }
         appendLine("An: ${draft.recipient}")
         appendLine("Betreff: ${draft.subject}")
         appendLine()
@@ -86,10 +91,10 @@ object ExportService {
         val builder = StringBuilder("\uFEFF")
         builder.append("Status;Firma;Titel;Empfänger;Betreff;Erstellt;Gesendet;Fehler\r\n")
         drafts.forEach { draft ->
-            builder.append(cell(statusLabel(draft)))
+            builder.append(cell(if (draft.postal.enabled) "Brief · " + draft.postal.summary else statusLabel(draft)))
             builder.append(';').append(cell(draft.job.company))
             builder.append(';').append(cell(draft.job.title))
-            builder.append(';').append(cell(draft.recipient))
+            builder.append(';').append(cell(if (draft.postal.enabled) draft.postal.address.lines.joinToString(", ") else draft.recipient))
             builder.append(';').append(cell(draft.subject))
             builder.append(';').append(cell(format.format(Date(draft.createdAt))))
             builder.append(';').append(cell(draft.sentAt?.let { format.format(Date(it)) } ?: ""))

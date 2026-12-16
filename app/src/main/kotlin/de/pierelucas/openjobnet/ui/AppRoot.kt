@@ -277,6 +277,7 @@ fun AppRoot(vm: AppViewModel) {
                             smtpCleartext = state.smtpSecurity == de.pierelucas.openjobnet.session.SmtpSecurity.None,
                             onSeen = { vm.markSeen(route.job) },
                             onApply = { vm.startFromJob(route.job, DraftKind.Application, true) },
+                            onPostal = { vm.startFromJob(route.job, DraftKind.Application, false, byPost = true) },
                             onDraft = { vm.startFromJob(route.job, DraftKind.Application, false) },
                             onLetter = { vm.startFromJob(route.job, DraftKind.Letter, false) },
                             onOpenAd = { vm.openJobAd(route.job) },
@@ -319,6 +320,7 @@ fun AppRoot(vm: AppViewModel) {
                             val editor = state.editor?.takeIf { it.draftId == route.id }
                             if (draft != null && editor != null) {
                                 DraftEditorScreen(
+                                    vm = vm, profile = state.profile,
                                     draft = draft,
                                     editor = editor,
                                     documents = state.documents,
@@ -547,6 +549,7 @@ fun AppRoot(vm: AppViewModel) {
                             onDecline = vm::declineCall,
                         )
                         Route.Settings -> SettingsScreen(
+                            vm = vm,
                             themeMode = state.themeMode,
                             accent = state.accent,
                             letterTemplate = state.letterTemplate,

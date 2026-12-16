@@ -89,7 +89,7 @@ object BatchPlanner {
 
     /** Whether the batch may send this draft. */
     fun isSendable(draft: CoverDraft): Boolean =
-        draft.kind == DraftKind.Application && !draft.isSent && !draft.templateFallback &&
+        draft.kind == DraftKind.Application && !draft.postal.enabled && !draft.isSent && !draft.templateFallback &&
             hasValidRecipient(draft)
 
     /** Oldest first, so the order matches the order the drafts were generated in. */
@@ -102,7 +102,7 @@ object BatchPlanner {
         val sendable = mutableListOf<CoverDraft>()
         chosen.forEach { draft ->
             when {
-                draft.kind != DraftKind.Application -> other++
+                draft.kind != DraftKind.Application || draft.postal.enabled -> other++
                 draft.isSent -> sent++
                 !hasValidRecipient(draft) -> noRecipient++
                 draft.templateFallback -> held++

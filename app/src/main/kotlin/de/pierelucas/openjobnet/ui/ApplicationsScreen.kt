@@ -153,7 +153,8 @@ fun DraftListScreen(
     showHeader: Boolean = true,
 ) {
     var filter by rememberSaveable(kind) { mutableStateOf(DraftFilter.All) }
-    var selected by remember(kind, filter) { mutableStateOf(emptySet<String>()) }
+    var channel by rememberSaveable(kind) { mutableStateOf(0) }
+    var selected by remember(kind, filter, channel) { mutableStateOf(emptySet<String>()) }
     var deleteConfirm by remember(kind) { mutableStateOf(false) }
     var generateDialog by remember(kind) { mutableStateOf(false) }
     var sendDialog by remember(kind) { mutableStateOf(false) }
@@ -169,6 +170,7 @@ fun DraftListScreen(
     }
 
     val visible = drafts.filter {
+        if (channel != 0 && it.postal.enabled != (channel == 2)) return@filter false
         when (filter) {
             DraftFilter.Open -> it.status != DraftStatus.Sent
             DraftFilter.Sent -> it.status == DraftStatus.Sent
@@ -201,6 +203,10 @@ fun DraftListScreen(
             Spacer(Modifier.height(8.dp))
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (kind == DraftKind.Application && drafts.any { it.postal.enabled }) {
+                FilterChip(selected = channel != 0, onClick = { channel = (channel + 1) % 3 },
+                    label = { Text(listOf("Versand", "E-Mail", "Brief")[channel] + " ↻") })
+            }
             DraftFilter.entries.forEach { entry ->
                 if (kind == DraftKind.Letter && entry == DraftFilter.Sent) return@forEach
                 FilterChip(
@@ -306,7 +312,7 @@ fun DraftListScreen(
         AlertDialog(
             onDismissRequest = { deleteConfirm = false },
             title = { Text("${selected.size} Einträge löschen?") },
-            text = { Text("Der Vorgang lässt sich nicht rückgängig machen. Gesendete Bewerbungen werden ebenfalls entfernt.") },
+            text = { Text("Der Vorgang lässt sich nicht rückgängig machen. Gesendete Bewerbungen werden ebenfalls entfernt. Briefaufträge bei LetterXpress bleiben bestehen.") },
             confirmButton = {
                 TextButton(onClick = {
                     val ids = selected
@@ -532,9 +538,9 @@ private fun DraftCard(
             Spacer(Modifier.height(6.dp))
             if (draft.kind == DraftKind.Application) {
                 Text(
-                    if (draft.recipient.isBlank()) "Empfänger fehlt" else "An: ${draft.recipient}",
+                    if (draft.postal.enabled) "Brief · ${draft.postal.summary}" else if (draft.recipient.isBlank()) "Empfänger fehlt" else "E-Mail · ${draft.recipient}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (draft.recipient.isBlank()) MaterialTheme.colorScheme.error
+                    color = if (!draft.postal.enabled && draft.recipient.isBlank()) MaterialTheme.colorScheme.error
                     else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -544,7 +550,7 @@ private fun DraftCard(
                     SimpleDateFormat("dd.MM.yyyy, HH:mm", Locale.GERMANY).format(Date(sentAt))
                 }
                 Text(
-                    "Gesendet am $sentDate",
+                    if (draft.postal.enabled) "Beauftragt am $sentDate" else "Gesendet am $sentDate",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.fillMaxWidth(),

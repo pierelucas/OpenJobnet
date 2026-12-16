@@ -55,6 +55,8 @@ import java.util.Locale
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DraftEditorScreen(
+    vm: de.pierelucas.openjobnet.AppViewModel,
+    profile: de.pierelucas.openjobnet.session.ApplicantProfile,
     draft: CoverDraft,
     editor: EditorState,
     documents: List<LocalDocument>,
@@ -80,7 +82,9 @@ fun DraftEditorScreen(
     onAutosave: () -> Unit,
     onToggleAttachment: (String) -> Unit,
 ) {
-    val readOnly = draft.status == DraftStatus.Sent
+    val postal = editor.postal
+    val readOnly = draft.isSent || draft.postal.locked
+    vm.review?.takeIf { it.editor.draftId == draft.id }?.let { PostalReview(vm, it) }
     var primed by remember(draft.id) { mutableStateOf(false) }
     LaunchedEffect(draft.id, editor.recipient, editor.subject, editor.letterText, editor.mailText) {
         if (readOnly) return@LaunchedEffect
@@ -146,7 +150,7 @@ fun DraftEditorScreen(
                         )
                     }
                     StatusChip(
-                        if (draft.kind == DraftKind.Letter) "Anschreiben" else statusText(draft),
+                        if (draft.kind == DraftKind.Letter) "Anschreiben" else postal.order?.label ?: statusText(draft),
                         when (draft.status) {
                             DraftStatus.Sent -> MaterialTheme.colorScheme.primary
                             DraftStatus.Failed -> MaterialTheme.colorScheme.error
@@ -157,7 +161,7 @@ fun DraftEditorScreen(
                 if (draft.sentAt != null) {
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "Gesendet am " + SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.GERMANY)
+                        (if (postal.enabled) "Beauftragt am " else "Gesendet am ") + SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.GERMANY)
                             .format(Date(draft.sentAt)),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary,
@@ -170,12 +174,13 @@ fun DraftEditorScreen(
             Spacer(Modifier.height(8.dp))
             MessageBanner("Profilname fehlt. Ergänze ihn in den Einstellungen.", isError = true) {}
         }
-        if (draft.kind == DraftKind.Application && !smtpReady) {
+        if (draft.kind == DraftKind.Application) Delivery(vm, postal, profile, readOnly, draft.job.company, draft.job.description)
+        if (draft.kind == DraftKind.Application && !postal.enabled && !smtpReady) {
             Spacer(Modifier.height(8.dp))
             MessageBanner("SMTP ist noch nicht konfiguriert. Senden ist erst nach dem Einrichten möglich.", isError = true) {}
         }
 
-        if (draft.kind == DraftKind.Application) {
+        if (draft.kind == DraftKind.Application && !postal.enabled) {
             Spacer(Modifier.height(12.dp))
             OutlinedTextField(
                 value = editor.recipient,
@@ -257,7 +262,7 @@ fun DraftEditorScreen(
             enabled = !readOnly,
             modifier = Modifier.fillMaxWidth(),
         )
-        if (draft.kind == DraftKind.Application) {
+        if (draft.kind == DraftKind.Application && !postal.enabled) {
             Spacer(Modifier.height(10.dp))
             OutlinedTextField(
                 value = editor.mailText,
@@ -270,9 +275,10 @@ fun DraftEditorScreen(
         }
 
         Spacer(Modifier.height(14.dp))
-        Text("Anhänge", style = MaterialTheme.typography.labelMedium)
+        Text(if (postal.enabled) "Bewerbungsunterlagen" else "Anhänge", style = MaterialTheme.typography.labelMedium)
         Text(
-            "Anschreiben-PDF wird immer angehängt. Die Auswahl gilt nur für diesen Entwurf.",
+            if (postal.enabled) "Das Anschreiben wird zuerst gedruckt. Prüfe alle Seiten vor dem Versand."
+            else "Anschreiben-PDF wird immer angehängt. Die Auswahl gilt nur für diesen Entwurf.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -304,7 +310,9 @@ fun DraftEditorScreen(
         }
 
         Spacer(Modifier.height(14.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (postal.enabled) {
+            if (!readOnly) PrintControls(vm, postal, !disabled && !vm.postalBusy, onSave)
+        } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = onPreview, modifier = Modifier.weight(1f)) {
                 Text("PDF-Vorschau")
             }
@@ -315,7 +323,7 @@ fun DraftEditorScreen(
             ) { Text("Speichern") }
         }
 
-        if (draft.kind == DraftKind.Application && !readOnly) {
+        if (draft.kind == DraftKind.Application && !readOnly && !postal.enabled) {
             Spacer(Modifier.height(8.dp))
             Button(
                 onClick = { askSend = true },
@@ -323,7 +331,7 @@ fun DraftEditorScreen(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Icon(Icons.Default.Send, contentDescription = null)
-                Text(" Jetzt senden")
+                Text(" E-Mail senden")
             }
         }
 
@@ -399,7 +407,8 @@ fun DraftEditorScreen(
         AlertDialog(
             onDismissRequest = { askDelete = false },
             title = { Text("Eintrag löschen?") },
-            text = { Text("Der Entwurf und ein eventueller Sendestatus werden entfernt.") },
+            text = { Text(if (draft.postal.order != null) "Nur der lokale Eintrag wird gelöscht. Der Auftrag bei LetterXpress bleibt bestehen."
+                else "Der Entwurf und ein eventueller Sendestatus werden entfernt.") },
             confirmButton = {
                 TextButton(onClick = {
                     askDelete = false
