@@ -1,134 +1,130 @@
 <div align="center">
-  <img src="docs/openjobnet-logo.svg" width="96" height="96" alt="OpenJobnet-Logo" />
+  <img src="docs/openjobnet-logo.svg" width="80" height="80" alt="OpenJobnet" />
 
 # OpenJobnet
 
-Stellen lesen, Anschreiben erzeugen, als PDF setzen und selbst versenden.
+**Bewerbungen auf Android automatisiert vorbereiten und per E-Mail oder Brief verschicken.**
 
-[![Android](https://img.shields.io/badge/Android-10%2B-3DDC84?logo=android&logoColor=white)](https://developer.android.com/about/versions/10)
-[![minSdk](https://img.shields.io/badge/minSdk-29-202124)](app/build.gradle.kts)
-[![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
-[![Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?logo=jetpackcompose&logoColor=white)](https://developer.android.com/jetpack/compose)
-[![Release](https://img.shields.io/github/v/release/pierelucas/OpenJobnet?label=Release&color=1C1F23)](https://github.com/pierelucas/OpenJobnet/releases/latest)
-[![Lizenz](https://img.shields.io/badge/Lizenz-MIT-yellow)](LICENSE)
+[![APK herunterladen](https://img.shields.io/badge/Android_APK-herunterladen-17634d?style=for-the-badge&logo=android&logoColor=white)](https://github.com/pierelucas/OpenJobnet/releases/latest)
+[![Release](https://img.shields.io/github/v/release/pierelucas/OpenJobnet?style=for-the-badge&label=Release&color=21483e)](https://github.com/pierelucas/OpenJobnet/releases/latest)
 
-<a href="https://github.com/pierelucas/OpenJobnet/releases/latest"><img src="https://img.shields.io/badge/APK%20herunterladen-neueste%20Version-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="APK herunterladen" /></a>
+Android 10+ · Deutsch · [MIT-Lizenz](LICENSE)
 
-Deutsch · hell oder dunkel · Akzent Grün oder Blau
+[Einrichten](#schnellstart) · [E-Mail](#versand-per-e-mail) · [Brief](#versand-per-brief) · [Datenschutz](#kontaktdaten-und-datenschutz) · [Entwicklung](#entwicklung)
 
 </div>
 
-OpenJobnet ist eine Android-App für ein bestehendes Jobnet-Konto. Stellen kommen von `https://api.job-server.net/v1/`. Anschreiben, PDFs und der Mailversand entstehen auf dem Gerät. Es gibt keinen Hintergrunddienst und keinen eigenen Server.
+OpenJobnet erstellt für jede passende Jobnet-Stelle einen Entwurf mit Anschreiben, Begleitmail und deinen ausgewählten Anlagen. **E-Mails kannst du gesammelt über dein Postfach senden. Briefe gibst du nach der Druckvorschau einzeln frei.** LetterXpress übernimmt Druck, Kuvertierung und Postversand innerhalb Deutschlands.
 
-Die Paket-ID `de.pierelucas.openjobnet` lässt sich neben der originalen Jobnet-App installieren.
+| Entwürfe erstellen | E-Mails auswählen | Brief prüfen |
+| :---: | :---: | :---: |
+| ![Dialog zur Sammelerstellung mit ausgewähltem Versandweg Brief](docs/screenshots/0.5/entwerfen.webp) | ![Drei ausgewählte E-Mail-Bewerbungen mit der Aktion Senden](docs/screenshots/0.5/mail.webp) | ![Druckvorschau mit Empfänger, Druckoptionen und der ersten von zwei Seiten](docs/screenshots/0.5/vorschau.webp) |
 
-## Eindrücke
+<sub>Aufgenommen auf einem Pixel 6a mit OpenJobnet 0.5.0 und fiktiven Demodaten. Die Bilder lassen sich für die Detailansicht öffnen.</sub>
 
-Die Bilder stammen aus dem Debug-Testmodus mit Fantasiedaten (Max Mustermann).
+## Schnellstart
 
-<table>
-  <tr>
-    <td align="center" width="25%">
-      <img src="docs/screenshots/01-stellenliste.webp" alt="Stellenliste" />
-      <br /><sub>Stellenliste</sub>
-    </td>
-    <td align="center" width="25%">
-      <img src="docs/screenshots/02-stellendetail.webp" alt="Stellendetail" />
-      <br /><sub>Stellendetail</sub>
-    </td>
-    <td align="center" width="25%">
-      <img src="docs/screenshots/03-entwurf.webp" alt="Anschreiben-Entwurf" />
-      <br /><sub>Anschreiben-Entwurf</sub>
-    </td>
-    <td align="center" width="25%">
-      <img src="docs/screenshots/08-bewerbungen.webp" alt="Bewerbungen" />
-      <br /><sub>Bewerbungen</sub>
-    </td>
-  </tr>
-  <tr>
-    <td align="center">
-      <img src="docs/screenshots/04-pdf-form-b.webp" alt="PDF-Vorschau DIN 5008 Form B" />
-      <br /><sub>PDF · DIN 5008 Form B</sub>
-    </td>
-    <td align="center">
-      <img src="docs/screenshots/05-pdf-modern.webp" alt="PDF-Vorschau Layout Modern" />
-      <br /><sub>PDF · Modern</sub>
-    </td>
-    <td align="center">
-      <img src="docs/screenshots/06-einstellungen.webp" alt="Einstellungen-Übersicht" />
-      <br /><sub>Einstellungen</sub>
-    </td>
-    <td align="center">
-      <img src="docs/screenshots/07-layouts.webp" alt="PDF-Layouts in den Einstellungen" />
-      <br /><sub>PDF-Layouts</sub>
-    </td>
-  </tr>
-</table>
+1. **Installieren.** Lade die signierte Datei `OpenJobnet-<Version>.apk` aus dem [neuesten Release](https://github.com/pierelucas/OpenJobnet/releases/latest) herunter. Öffne sie auf deinem Android-Gerät und erlaube bei Bedarf die Installation aus dieser Quelle. Melde dich mit deinem bestehenden Jobnet-Konto an.
+2. **Profil ausfüllen.** Hinterlege unter **Einstellungen → Profil** deinen Namen, deine Postanschrift und ein Kurzprofil. Optional ergänzt du Verfügbarkeit und Gehaltswunsch.
+3. **Unterlagen auswählen.** Unter **Mehr → Dokumente** legst du Lebenslauf, Zeugnisse und weitere Anlagen ab. Lege eine Standardauswahl fest oder wähle die Dateien für jeden Entwurf einzeln.
+4. **Versand einrichten.** Unter **Einstellungen → Versand** verbindest du dein E-Mail-Konto über SMTP, dein LetterXpress-Konto oder beides. Für Entwürfe und die Druckvorschau brauchst du noch kein Versandkonto.
+5. **Erste Bewerbung prüfen.** Öffne eine Stelle und tippe auf **Entwurf**. Wähle **E-Mail** oder **Brief**, prüfe Empfänger, Text und Anlagen und öffne die Vorschau.
 
-## Funktionen
+## Mehrere Bewerbungen vorbereiten
 
-| | |
+Öffne **Bewerbungen → Entwürfe für alle Stellen erstellen**. Im Dialog siehst du, wie viele der geladenen Stellen infrage kommen. Die App lädt weitere Ergebnisse nach und erstellt die Entwürfe. **Dabei wird nichts versendet.**
+
+| | E-Mail | Brief |
+|---|---|---|
+| Berücksichtigte Stellen | Aktive Stellen mit E-Mail-Adresse | Alle aktiven Stellen, auch ohne E-Mail oder vollständige Anschrift |
+| Empfänger | Adresse aus der Anzeige, manuell änderbar | Adressvorschlag aus der Anzeige oder manuelle Eingabe, Bestätigung erforderlich |
+| Unterlagen | Anschreiben als PDF und separate Anhänge | Eine gemeinsame Druckdatei mit Anschreiben und Anlagen |
+| Versand | Einzeln, per 1-Klick oder als bestätigter Sammelversand | Einzelfreigabe nach Prüfung von Seiten, Preis und Guthaben |
+
+Von acht aktiven Stellen in der Demo haben sieben eine E-Mail-Adresse. Für eine dieser sieben hast du schon einen E-Mail-Entwurf. Sind alle Stellen noch offen und bisher keine Briefentwürfe vorhanden, erstellt die App **sechs neue E-Mail-Entwürfe** oder **acht Briefentwürfe**.
+
+Die Reiter **E-Mail**, **Brief** und **Anschreiben** zeigen jeweils die Anzahl der Einträge. Filtere Bewerbungen nach **Alle**, **Offen** oder **Gesendet**. Über **Nur Anschreiben** erstellst du ein eigenständiges Schreiben ohne Versandauftrag.
+
+- Die App überspringt Stellen, für die es bereits einen Entwurf auf dem gewählten Versandweg gibt. Du kannst beide Varianten vorbereiten und im Editor den Versandweg wechseln.
+- Bereits verschickte Bewerbungen und ungeklärte echte Briefaufträge sperren die Stelle für weitere Sammelentwürfe. Der E-Mail-Sammelversand überspringt solche Briefaufträge ebenfalls.
+- Einzelne Anschreiben lassen sich als PDF exportieren. Für mehrere Einträge gibt es einen ZIP-Export mit PDFs, Textdateien und einer Übersicht in `index.csv`.
+
+## Versand per E-Mail
+
+Unter **Einstellungen → Versand → E-Mail · SMTP** trägst du Server, Port, Benutzername, Passwort und Absender ein. Wähle die von deinem Anbieter unterstützte Verschlüsselung **SSL** oder **STARTTLS**. Mit **Testmail** prüfst du die Verbindung.
+
+- **1-Klick bewerben** erstellt nach deiner Bestätigung die Unterlagen und startet den Versand direkt aus der Stellenansicht. Voraussetzung ist eine hinterlegte Empfängeradresse.
+- **Einzeln senden** lässt dir Zeit, Anschreiben, Begleitmail und Anhänge vor dem Versand zu bearbeiten.
+- **Sammelversand** startet unter **Bewerbungen → E-Mail**. Markiere die gewünschten Einträge und tippe auf **Senden**. Vor der Bestätigung siehst du die Anzahl und die voraussichtliche Wartezeit.
+
+Standardmäßig versendet die App höchstens **20 E-Mails pro Durchgang** mit **30 Sekunden Abstand**. Beide Werte sind einstellbar. Lass die App währenddessen geöffnet. Überzählige Entwürfe bleiben für den nächsten Durchgang erhalten. Einzelsendungen haben keine Wartezeit.
+
+## Versand per Brief
+
+| Postanschrift bestätigen | Druck festlegen | Kontaktdaten auswählen |
+| :---: | :---: | :---: |
+| ![Briefentwurf mit bestätigter Anschrift und Absender aus dem Profil](docs/screenshots/0.5/brief.webp) | ![Druckoptionen für Farbe, beidseitigen Druck und C4-Umschlag](docs/screenshots/0.5/druck.webp) | ![Schalter für Telefon und E-Mail mit Hinweis zur SMTP-Absenderadresse](docs/screenshots/0.5/kontakt.webp) |
+
+1. **LetterXpress verbinden.** Erstelle den API-Schlüssel in deinem [LetterXpress-Konto](https://www.letterxpress.de/versandwege/api) unter **Funktionen → Zugangsdaten → LXP API**. Speichere Benutzername und Schlüssel unter **Einstellungen → Versand → Briefversand einrichten**. Prüfe Verbindung und Guthaben.
+2. **Adresse abgleichen.** Vergleiche Firma, Abteilung, Straße, PLZ und Ort mit der Bewerbungsanschrift in der Anzeige. Der Arbeitsort kann davon abweichen. Bestätige die Adresse im Entwurf.
+3. **Druck wählen.** Das Anschreiben verwendet DIN 5008 Form B. Wähle Schwarzweiß oder Farbe, ein- oder beidseitigen Druck und bei Bedarf einen C4-Umschlag. Unterstützt werden A4-PDFs im Hochformat und Bilder. Die Anlagen zusammen und die fertige Druckdatei dürfen jeweils höchstens 12 MB groß sein.
+4. **Alle Seiten prüfen.** Blättere in der Druckvorschau durch Anschreiben, Lebenslauf und Anlagen. **Brief prüfen** ruft bei eingerichtetem Konto den Preis und das Guthaben ab. Vor dem Auftrag prüft die App den Preis erneut.
+
+> [!IMPORTANT]
+> **Der LetterXpress-Testmodus ist anfangs aktiv.** Ein bestätigter Testauftrag überträgt die vollständige PDF in den Warenkorb des Anbieters. Verwende dafür Beispieldaten. Für den Postversand schaltest du den Testmodus aus und speicherst die Änderung. Erst **Kostenpflichtig senden** erteilt den echten Auftrag.
+
+Öffne die Bewerbung, um den **Status zu aktualisieren**. Eine Stornierung ist innerhalb der ersten 15 Minuten möglich, sofern der Auftrag noch nicht verarbeitet wurde. Das Löschen des lokalen Eintrags storniert keinen Auftrag. Der Status „Verarbeitet“ bestätigt keine Zustellung.
+
+Bei einem Verbindungsabbruch kann der Auftrag bereits vorliegen. Die App wiederholt den kostenpflichtigen Versand nicht automatisch. Aktualisiere den Status und prüfe bei Bedarf die angezeigte Referenz im LetterXpress-Konto.
+
+## Anschreiben und Unterlagen
+
+- **Lokale Vorlagen** funktionieren ohne KI-Konto. Wähle Standard, Sachlich-förmlich, Kurz & modern, Quereinstieg, Ausbildung oder Aushilfe / Minijob. **Automatisch** wählt die Variante anhand des Stellentitels.
+- **Optionale KI** formuliert Anschreiben und Begleitmail anhand von Profil, Stelle und Zusatzanweisung. Unterstützt werden OpenAI-kompatible HTTPS-Endpunkte, Anthropic und Gemini. Fällt die eingerichtete KI aus, bleibt der Vorlagentext zur Prüfung im Entwurf. Die Sammelerstellung stoppt, und die betroffene Bewerbung wird nicht automatisch verschickt.
+- **Sieben PDF-Layouts** stehen für Anschreiben zur Auswahl. Neben den DIN-Formen A und B gibt es Modern, Klassisch, Minimal, Seitenleiste und Kompakt. Schrift, Akzentfarbe, Foto und Unterschrift lassen sich je nach Layout anpassen.
+- **Lebenslauf und Anlagen** kannst du pro Bewerbung zusammenstellen. Nutze den erzeugten Jobnet-Lebenslauf oder importiere eigene Dateien.
+
+## Kontaktdaten und Datenschutz
+
+Unter **Einstellungen → Versand → Meine Kontaktdaten** oder direkt im Entwurf über **Ändern** verbirgst du Telefonnummer und E-Mail-Adresse unabhängig voneinander. Die Auswahl wird sofort gespeichert und gilt für beide Versandwege. Für Antworten per Post sollte deine vollständige Anschrift im Profil stehen.
+
+Die App lässt die gewählten Angaben in Anschreiben, Begleitmail und erzeugtem Jobnet-Lebenslauf weg. Die KI erhält verborgene Profilfelder wie leere Felder. Ein zusätzlicher Filter entfernt typische Hinweise auf fehlende Kontaktdaten. Prüfe vor dem Versand auch Freitexte und selbst importierte Dokumente. Eigene Dateien bleiben unverändert.
+
+> [!NOTE]
+> Beim Mailversand kann deine Absenderadresse über SMTP weiterhin sichtbar sein. Wechsle den Absender oder nutze ein separates Konto, wenn du deine private Adresse schützen möchtest.
+
+OpenJobnet speichert Entwürfe und Dokumente lokal. Zugangstoken, SMTP-Passwort, LetterXpress-Zugang und KI-Schlüssel liegen verschlüsselt auf dem Gerät und sind von Sicherung und Gerätewechsel ausgeschlossen. Die App betreibt keinen eigenen Server und keinen Hintergrunddienst.
+
+| Dienst | Welche Daten werden übertragen? |
 |---|---|
-| **Stellen** | Suche nach Titel, Firma und Ort, Filter, Seiten nachladen. Bereits gesendete Bewerbungen sind markiert und fallen bei Sammelaktionen raus. |
-| **Stellenanzeige** | Die Anzeige öffnet sich in der App, nicht im Browser. |
-| **Bewerbungen** | Die Reiter E-Mail, Brief und Anschreiben zeigen jeweils die Anzahl der Einträge. „Entwürfe für alle Stellen erstellen“ lässt dich vor der Erstellung zwischen E-Mail und Brief wählen. Die App lädt weitere Stellen nach und versendet dabei nichts. |
-| **Textvarianten** | Sechs Varianten plus **Automatisch** (nach Stellentitel: Ausbildung, Quereinstieg, Aushilfe/Minijob, sonst Standard). Sachlich-förmlich, Kurz & modern, und die übrigen lassen sich im Editor und in den Einstellungen wählen. |
-| **PDF-Layouts** | DIN 5008 Form A (hochgestelltes Anschriftfeld) und Form B (tiefgestellt, Fensterumschlag). Dazu fünf eigene Designs: Modern, Klassisch (Serif), Minimal, Seitenleiste (optional mit Foto) und Kompakt. Optional Akzentfarbe und Schrift; die DIN-Formen bleiben schwarz. Vorschau vor dem Versand. |
-| **Dokumente** | Jobnet-Lebenslauf, eigene Lebensläufe und weitere Anlagen, Auswahl pro Entwurf oder als Standard. Unterschrift als Bild und Bewerbungsfoto, falls hinterlegt. |
-| **Versand** | Per E-Mail über SMTP oder einzeln als Brief über LetterXpress. E-Mail-Sammelversand mit Abstand (Standard 30 Sekunden) und Obergrenze (Standard 20 je Lauf), beides einstellbar. Export einzeln als PDF oder mehrere als ZIP mit `index.csv`. |
-| **KI (optional)** | Ohne Schlüssel gilt die lokale Vorlage. Mit einem OpenAI-kompatiblen, Anthropic- oder Gemini-Zugang (und weiteren HTTPS-Anbietern) formuliert die App den Brief neu. Die Basis-URL muss mit `https://` beginnen. |
-| **Konto** | Profil, Fragebogen, Notizblock und Nachrichten der Beratung. |
+| Jobnet | Anmeldung, Stellen, Profildaten und Kommunikation mit der Beratung |
+| Optionaler KI-Anbieter | Für die Texterstellung ausgewählte Profilangaben, Stelleninformationen und Zusatzanweisung |
+| SMTP-Anbieter | Absender, Empfänger, Mailinhalt und ausgewählte Anhänge |
+| LetterXpress | Für die Preisabfrage Seitenzahl und Druckoptionen, bei Auftragsfreigabe die vollständige Druckdatei |
 
-Die Einstellungen sind in fünf Unterseiten gegliedert: Profil, Anschreiben, KI zum Schreiben, Versand und App.
+## Weitere Jobnet-Funktionen
 
-```text
-Jobnet-API  →  Stellenliste  →  Anschreiben  →  PDF  →  SMTP oder LetterXpress
-                     │              │
-                     │              └── Anhänge: Lebenslauf, Zeugnisse, eigene Dateien
-                     └── bereits beworben: Chip, aus Sammelaktionen ausgenommen
-```
+<details>
+<summary>Stellensuche, Profile, Beratung und weitere Screenshots</summary>
 
-## Kontaktdaten verbergen
+| Stellen finden | Bewerbung starten | Layout wählen |
+| :---: | :---: | :---: |
+| ![Stellenvorschläge mit Suche und Filtern](docs/screenshots/0.5/jobs.webp) | ![Stellendetails mit 1-Klick-Bewerbung und Entwurf](docs/screenshots/0.5/stelle.webp) | ![Auswahl der sieben PDF-Layouts](docs/screenshots/0.5/layouts.webp) |
 
-Unter **Einstellungen → Versand → Meine Kontaktdaten** oder direkt im Entwurf über **Ändern** kannst du Telefonnummer und E-Mail-Adresse einzeln verbergen. Die Auswahl wird sofort gespeichert und gilt für alle Bewerbungen per Brief und E-Mail. Deine Profildaten bleiben erhalten.
+- **Jobs** bietet persönliche Vorschläge und eine allgemeine Stellensuche. Suche nach Titel, Firma oder Ort, filtere Treffer, öffne Anzeigen in der App und merke Stellen im Notizblock.
+- **Mehr** führt zu Jobnet-Profil, Berufsprofil, Einsatzorten, Verfügbarkeit, Fragebogen, Dokumenten und Kontoverwaltung.
+- **Postfach und Berater-Chat** bündeln die Kommunikation mit deiner Beratung.
+- **Darstellung** unterstützt das Systemdesign, einen hellen oder dunklen Modus sowie Grün oder Blau als Akzentfarbe.
 
-Die App lässt die gewählten Angaben in Anschreiben, Mailtext und dem erzeugten Jobnet-Lebenslauf weg. Prüfe ältere Freitexte, die PDF-Vorschau und eigene Anhänge vor dem Versand. Die App verändert importierte Dokumente nicht. Für Antworten per Post sollte deine vollständige Anschrift im Profil stehen.
+</details>
 
-Auch bei ausgeblendeter E-Mail kann der Empfänger deine Absenderadresse über SMTP sehen. Verwende einen anderen Absender oder ein separates Konto, wenn du deine private Adresse schützen möchtest.
+## Installation und Updates
 
-## Entwürfe für mehrere Stellen
+Die App benötigt Android 10 oder neuer. Die Paket-ID `de.pierelucas.openjobnet` erlaubt die parallele Installation neben der originalen Jobnet-App. Installiere Updates über die bestehende Release-Version, damit lokale Daten erhalten bleiben. Die [Release-Hinweise](https://github.com/pierelucas/OpenJobnet/releases/latest) enthalten den deutschen Changelog, die SHA-256-Prüfsumme der APK und den Fingerabdruck des Signaturzertifikats.
 
-Für E-Mail berücksichtigt die App aktive Stellen mit E-Mail-Adresse. Für Brief berücksichtigt sie auch Stellen ohne E-Mail und ohne vollständige Postanschrift. Adressvorschläge aus dem Anzeigentext müssen vor dem Versand bestätigt werden.
+## Entwicklung
 
-Pro Stelle und Versandweg legt die Sammelfunktion höchstens einen Entwurf an. So kannst du beide Varianten vorbereiten. Eine gesendete Bewerbung oder ein ungeklärter echter Briefauftrag sperrt die Stelle für weitere Sammelentwürfe. Der E-Mail-Sammelversand überspringt solche Briefaufträge ebenfalls. Briefe gibst du einzeln frei.
-
-## Bewerbung per Brief
-
-1. Im Profil die Absenderadresse ergänzen. Unter **Einstellungen → Versand → Briefversand einrichten** Benutzername und API-Schlüssel aus dem [LetterXpress-Konto](https://www.letterxpress.de/versandwege/api) speichern. Der Testmodus ist anfangs aktiv.
-2. Im Bewerbungsentwurf **Brief** wählen und die Anschrift mit der Stellenanzeige abgleichen. Der Arbeitsort kann von der Postanschrift abweichen.
-3. Anlagen auswählen und die **Druckvorschau** prüfen. Das Anschreiben verwendet DIN 5008 B. Unterstützt werden A4-PDFs im Hochformat und Bilder. Für Anlagen und Druckdatei gilt jeweils eine Grenze von 12 MB.
-4. **Brief prüfen** ruft Preis und Guthaben ab. Im Testmodus lädt die Bestätigung das gesamte PDF in den LetterXpress-Warenkorb hoch. Für Tests nur Beispieldaten verwenden. Die lokale Demo überträgt nichts.
-5. Für den echten Versand den Testmodus in den Versandeinstellungen ausschalten und speichern. Erst **Kostenpflichtig senden** beauftragt Druck und Postversand innerhalb Deutschlands.
-
-Den Auftrag im Bewerbungsverlauf öffnen und den Status aktualisieren. Bei unklarer Übermittlung im LetterXpress-Konto nach der angezeigten Referenz suchen. Einen Auftrag nicht doppelt erteilen. Das Löschen eines lokalen Eintrags storniert keinen Auftrag. „Verarbeitet“ bestätigt keinen Zugang beim Empfänger.
-
-## Datenschutz und Sicherheit
-
-Die App speichert Dokumente lokal und überträgt ausgewählte Unterlagen beim Versand. Zugangstoken, SMTP-Passwort, LetterXpress-Zugang und KI-Schlüssel liegen in verschlüsselten Einstellungen (`EncryptedSharedPreferences`), sind von Sicherung und Gerätewechsel ausgeschlossen und stehen nicht in `drafts.json`.
-
-Netzwerkverkehr ist auf HTTPS beschränkt: Cleartext ist systemweit abgeschaltet, LLM-Adressen mit `http://` werden abgewiesen. Die App hat keinen eigenen Server und keinen Hintergrunddienst.
-
-## Installation
-
-1. Unter [Releases](https://github.com/pierelucas/OpenJobnet/releases/latest) die Datei `OpenJobnet-<Version>.apk` herunterladen.
-2. Die Datei auf dem Gerät öffnen und die Installation aus dieser Quelle erlauben.
-3. Updates installieren sich über die bestehende App, die Daten bleiben erhalten.
-
-Voraussetzung ist Android 10 oder neuer. Die Release-Notes nennen die SHA-256-Prüfsumme der APK und den Fingerprint des Signaturzertifikats (`CN=PiereLucas`).
-
-## Bauen
-
-JDK 21 und ein Android-SDK mit `compileSdk` 36 (`minSdk` 29, `targetSdk` 36).
+Kotlin · Jetpack Compose · Material 3 · JDK 21 · Android SDK 36 · `minSdk 29`
 
 ```bash
 printf 'sdk.dir=%s\n' "$ANDROID_HOME" > local.properties
@@ -137,26 +133,20 @@ printf 'sdk.dir=%s\n' "$ANDROID_HOME" > local.properties
 
 Die Debug-APK liegt unter `app/build/outputs/apk/debug/app-debug.apk`.
 
-## Testmodus
+<details>
+<summary>Lokale Demo ohne Jobnet-Konto starten</summary>
 
-Für einen Debug-Lauf ohne Konto:
+Installiere eine Debug-APK mit der Standard-Paket-ID auf einem Testgerät. Setze das Demo-Flag und starte die App neu.
 
 ```bash
+adb shell run-as de.pierelucas.openjobnet mkdir -p files
 adb shell run-as de.pierelucas.openjobnet touch files/demo.flag
+adb shell am force-stop de.pierelucas.openjobnet
+adb shell am start -n de.pierelucas.openjobnet/.MainActivity
 ```
 
-Die Datei gilt nur im Debug-Build. Die App startet dann mit lokalen Beispieldaten; Jobnet-Aktionen ohne Sitzung bleiben in der App. Die Datei löschen, um den Login wiederherzustellen. Release-Builds ignorieren das Flag.
+Die Demo verwendet lokale Beispieldaten und simuliert den E-Mail-Sammelversand. Sie überträgt keine LetterXpress-Aufträge. Das unterscheidet sie vom Testmodus des Briefdienstes. Entferne das Flag mit `adb shell run-as de.pierelucas.openjobnet rm files/demo.flag` und starte die App neu, um zur Anmeldung zurückzukehren. Release-Builds ignorieren das Flag.
 
-## Projekt
+</details>
 
-| | |
-|---|---|
-| `app/` | Kotlin, eine Activity, Jetpack Compose |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | Schnittstellen und Entscheidungen |
-| [BUILD.md](BUILD.md) | Toolchain und Akzeptanz |
-| [LICENSE](LICENSE) | MIT-Lizenz |
-| `reference/apk/` | Fremde Jobnet-APK, nur lokal, nicht im Git |
-
-## Lizenz
-
-OpenJobnet steht unter der [MIT-Lizenz](LICENSE).
+[Build-Anleitung](BUILD.md) · [Architektur und Schnittstellen](ARCHITECTURE.md) · [MIT-Lizenz](LICENSE)
