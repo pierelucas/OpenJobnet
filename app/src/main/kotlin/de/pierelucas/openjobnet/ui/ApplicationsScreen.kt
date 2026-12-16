@@ -22,6 +22,15 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Tab
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import de.pierelucas.openjobnet.local.DeliveryChannel
+import de.pierelucas.openjobnet.local.channel
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -53,73 +62,79 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+enum class ApplicationTab(val label: String, val delivery: DeliveryChannel?) {
+    Email("E-Mail", DeliveryChannel.Email),
+    Post("Brief", DeliveryChannel.Post),
+    Letters("Anschreiben", null),
+}
+
 private enum class DraftFilter(val label: String) {
+    All("Alle"),
     Open("Offen"),
     Sent("Gesendet"),
-    All("Alle"),
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ApplicationsScreen(
+    tab: ApplicationTab,
+    onTab: (ApplicationTab) -> Unit,
     applications: List<CoverDraft>,
     letters: List<CoverDraft>,
     jobs: List<JobModel>,
     busy: Boolean,
     jobsTotal: Int,
+    hasMore: Boolean,
     batchRunning: Boolean,
     sendGapSeconds: Int,
     sendMaxPerRun: Int,
     testMode: Boolean,
     llmConfigured: Boolean,
     smtpCleartext: Boolean,
+    hideEmail: Boolean,
     error: String?,
     onOpen: (CoverDraft) -> Unit,
     onDelete: (Set<String>) -> Unit,
     onExport: (Set<String>, Uri, Boolean) -> Unit,
-    onGenerateAll: () -> Unit,
+    onGenerateAll: (DeliveryChannel) -> Unit,
     onSend: (Set<String>) -> Unit,
     onRefresh: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var kind by rememberSaveable { mutableStateOf(DraftKind.Application) }
+    val kind = if (tab.delivery == null) DraftKind.Letter else DraftKind.Application
     Column(Modifier.fillMaxSize()) {
-        FlowRow(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            FilterChip(
-                selected = kind == DraftKind.Application,
-                onClick = { kind = DraftKind.Application },
-                label = { Text("Bewerbungen (${applications.size})") },
-            )
-            FilterChip(
-                selected = kind == DraftKind.Letter,
-                onClick = { kind = DraftKind.Letter },
-                label = { Text("Anschreiben (${letters.size})") },
-            )
+        PrimaryTabRow(selectedTabIndex = tab.ordinal) {
+            ApplicationTab.entries.forEach { entry ->
+                val count = if (entry.delivery == null) letters.size else applications.count { it.channel == entry.delivery }
+                Tab(selected = tab == entry, onClick = { onTab(entry) },
+                    text = { Text("${entry.label} ($count)", style = MaterialTheme.typography.labelLarge) })
+            }
         }
-        androidx.compose.foundation.layout.Box(Modifier.weight(1f)) {
+        androidx.compose.foundation.layout.Box(Modifier.weight(1f).padding(top = 12.dp)) {
             DraftListScreen(
                 kind = kind,
+                channel = tab.delivery,
                 drafts = if (kind == DraftKind.Application) applications else letters,
                 jobs = jobs,
                 busy = busy,
                 jobsTotal = jobsTotal,
+                hasMore = hasMore,
                 batchRunning = batchRunning && kind == DraftKind.Application,
                 sendGapSeconds = sendGapSeconds,
                 sendMaxPerRun = sendMaxPerRun,
                 testMode = testMode,
                 llmConfigured = llmConfigured,
                 smtpCleartext = smtpCleartext,
+                hideEmail = hideEmail,
                 error = error,
                 onOpen = onOpen,
                 onDelete = onDelete,
                 onExport = onExport,
-                onGenerateAll = if (kind == DraftKind.Application) onGenerateAll else null,
-                onSend = if (kind == DraftKind.Application) onSend else null,
+                onGenerateAll = if (tab.delivery == null) null else { chosen ->
+                    onTab(if (chosen == DeliveryChannel.Post) ApplicationTab.Post else ApplicationTab.Email)
+                    onGenerateAll(chosen)
+                },
+                onSend = if (tab == ApplicationTab.Email) onSend else null,
                 onRefresh = onRefresh,
                 onDismiss = onDismiss,
                 showHeader = false,
@@ -130,30 +145,33 @@ fun ApplicationsScreen(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun DraftListScreen(
+private fun DraftListScreen(
+    channel: DeliveryChannel?,
     kind: DraftKind,
     drafts: List<CoverDraft>,
     jobs: List<JobModel>,
     busy: Boolean,
     jobsTotal: Int,
+    hasMore: Boolean,
     batchRunning: Boolean,
     sendGapSeconds: Int,
     sendMaxPerRun: Int,
     testMode: Boolean,
     llmConfigured: Boolean,
     smtpCleartext: Boolean,
+    hideEmail: Boolean,
     error: String?,
     onOpen: (CoverDraft) -> Unit,
     onDelete: (Set<String>) -> Unit,
     onExport: (Set<String>, Uri, Boolean) -> Unit,
-    onGenerateAll: (() -> Unit)?,
+    onGenerateAll: ((DeliveryChannel) -> Unit)?,
     onSend: ((Set<String>) -> Unit)?,
     onRefresh: () -> Unit,
     onDismiss: () -> Unit,
     showHeader: Boolean = true,
 ) {
-    var filter by rememberSaveable(kind) { mutableStateOf(DraftFilter.All) }
-    var channel by rememberSaveable(kind) { mutableStateOf(0) }
+    var filter by rememberSaveable(kind, channel) { mutableStateOf(DraftFilter.All) }
+    var target by remember(channel) { mutableStateOf(channel ?: DeliveryChannel.Email) }
     var selected by remember(kind, filter, channel) { mutableStateOf(emptySet<String>()) }
     var deleteConfirm by remember(kind) { mutableStateOf(false) }
     var generateDialog by remember(kind) { mutableStateOf(false) }
@@ -169,8 +187,8 @@ fun DraftListScreen(
         pendingExport = arrayListOf()
     }
 
-    val visible = drafts.filter {
-        if (channel != 0 && it.postal.enabled != (channel == 2)) return@filter false
+    val inTab = drafts.filter { channel == null || it.channel == channel }
+    val visible = inTab.filter {
         when (filter) {
             DraftFilter.Open -> it.status != DraftStatus.Sent
             DraftFilter.Sent -> it.status == DraftStatus.Sent
@@ -193,20 +211,16 @@ fun DraftListScreen(
         }
         if (onGenerateAll != null) {
             Button(
-                onClick = { generateDialog = true },
+                onClick = { target = requireNotNull(channel); generateDialog = true },
                 enabled = !busy && !batchRunning && jobs.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Icon(Icons.Default.Edit, contentDescription = null)
-                Text(" Für alle Anschreiben generieren")
+                Text(" Entwürfe für alle Stellen erstellen")
             }
             Spacer(Modifier.height(8.dp))
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (kind == DraftKind.Application && drafts.any { it.postal.enabled }) {
-                FilterChip(selected = channel != 0, onClick = { channel = (channel + 1) % 3 },
-                    label = { Text(listOf("Versand", "E-Mail", "Brief")[channel] + " ↻") })
-            }
             DraftFilter.entries.forEach { entry ->
                 if (kind == DraftKind.Letter && entry == DraftFilter.Sent) return@forEach
                 FilterChip(
@@ -256,7 +270,7 @@ fun DraftListScreen(
         } else if (visible.isNotEmpty()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "${visible.size} Einträge",
+                    if (visible.size == 1) "1 Eintrag" else "${visible.size} Einträge",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
@@ -283,13 +297,15 @@ fun DraftListScreen(
                     else -> "Keine Anschreiben"
                 },
                 when {
-                    drafts.isNotEmpty() -> "Wähle „Alle“, um deine vorhandenen Einträge zu sehen."
-                    kind == DraftKind.Application -> "Öffne eine Stelle und wähle „Entwurf“, um eine Bewerbung vorzubereiten."
+                    inTab.isNotEmpty() -> "Wähle „Alle“, um deine vorhandenen Einträge zu sehen."
+                    channel == DeliveryChannel.Post -> "Erstelle Briefentwürfe für aktive Stellen oder wähle im Entwurf „Brief“."
+                    channel == DeliveryChannel.Email -> "Erstelle E-Mail-Entwürfe für aktive Stellen mit E-Mail-Adresse."
                     else -> "Öffne eine Stelle und wähle „Nur Anschreiben“."
                 },
             )
         } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val listState = androidx.compose.runtime.key(channel, filter) { androidx.compose.foundation.lazy.rememberLazyListState() }
+            LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(visible, key = { it.id }) { draft ->
                     DraftCard(
                         draft = draft,
@@ -326,60 +342,46 @@ fun DraftListScreen(
     }
 
     if (generateDialog) {
-        val candidates = BatchPlanner.generationCandidates(jobs, drafts).size
-        val noAddress = BatchPlanner.generationWithoutAddress(jobs, drafts)
+        val candidates = BatchPlanner.generationCandidates(jobs, drafts, target).size
+        val more = hasMore
+        val missing = if (target == DeliveryChannel.Email) BatchPlanner.generationWithoutAddress(jobs, drafts) else 0
         AlertDialog(
             onDismissRequest = { generateDialog = false },
-            title = { Text("Für alle Anschreiben generieren") },
+            title = { Text("Entwürfe erstellen") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        if (candidates == 0 && jobsTotal > jobs.size) {
-                            "Die geladenen Stellen enthalten noch keine passenden Treffer. Weitere Seiten werden geprüft."
-                        } else if (candidates == 0) {
-                            "Keine passende Stelle: Es gibt keine aktive Stelle ohne Entwurf, für die Jobnet eine E-Mail-Adresse kennt."
-                        } else {
-                            (if (candidates == 1) "Für 1 Stelle entsteht ein Entwurf" else "Für $candidates Stellen entsteht je ein Entwurf") + " (aktiv, noch nicht beworben, mit E-Mail-Adresse). " +
-                                "Es wird nichts gesendet. Gesendet wird später aus der Entwurfsliste, mit Auswahl und Wartezeit."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    if (noAddress > 0) {
-                        Text(
-                            (if (noAddress == 1) "1 Stelle ohne Adresse wird" else "$noAddress Stellen ohne Adresse werden") +
-                                " übersprungen.",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        DeliveryChannel.entries.forEachIndexed { index, choice ->
+                            SegmentedButton(selected = target == choice, onClick = { target = choice },
+                                shape = SegmentedButtonDefaults.itemShape(index, DeliveryChannel.entries.size)) {
+                                Text(choice.label)
+                            }
+                        }
                     }
-                    if (jobsTotal > jobs.size) {
-                        Text(
-                            "Es sind ${jobs.size} von $jobsTotal Stellen geladen. Vor dem Generieren werden die restlichen Seiten nachgeladen (abbrechbar, mit kurzer Pause zwischen den Anfragen).",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                    if (!llmConfigured) {
-                        Text(
-                            "Die KI steht für Anschreiben derzeit nicht zur Verfügung. Die App verwendet den Vorlagentext. Senden ist nicht Teil dieses Schritts. Fällt später ein eingerichtetes LLM aus, bleibt die Bewerbung automatisch Entwurf.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    } else {
-                        Text(
-                            "Fällt das LLM aus, bleibt die Bewerbung als Entwurf mit Vorlagentext liegen und ist vom Sammelversand ausgenommen.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    Text(when (candidates) {
+                        0 -> "Keine neuen Entwürfe für die geladenen Stellen"
+                        1 -> "1 neuer ${target.label}-Entwurf"
+                        else -> "$candidates neue ${target.label}-Entwürfe"
+                    }, style = MaterialTheme.typography.titleMedium)
+                    Text(if (target == DeliveryChannel.Post)
+                        "Alle aktiven Stellen, auch ohne E-Mail. Prüfe und ergänze die Postanschrift vor dem Versand."
+                    else "Nur aktive Stellen mit E-Mail-Adresse." +
+                        if (missing > 0) " Ohne E-Mail übersprungen: $missing." else "")
+                    Text("Bereits beworbene Stellen und vorhandene Entwürfe für diesen Versandweg werden ausgelassen.")
+                    if (more) Text("Bisher ${jobs.size} von $jobsTotal Stellen geladen. Weitere Seiten werden mitgeprüft.")
+                    Text(if (llmConfigured) "Bei einem KI-Ausfall stoppt die Erstellung nach dem ersten Vorlagentext."
+                        else "Die App verwendet den Vorlagentext.", style = MaterialTheme.typography.bodySmall)
+                    Text("Es wird nichts verschickt.", color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold)
                 }
             },
             confirmButton = {
-                TextButton(
-                    enabled = candidates > 0 || jobsTotal > jobs.size,
-                    onClick = {
-                        generateDialog = false
-                        onGenerateAll?.invoke()
-                    },
-                ) { Text(if (!llmConfigured) "Fortfahren" else "Generieren") }
+                TextButton(enabled = !busy && !batchRunning && (candidates > 0 || more), onClick = {
+                    generateDialog = false
+                    selected = emptySet()
+                    filter = DraftFilter.All
+                    onGenerateAll?.invoke(target)
+                }) { Text("Entwürfe erstellen") }
             },
             dismissButton = { TextButton(onClick = { generateDialog = false }) { Text("Abbrechen") } },
         )
@@ -401,7 +403,7 @@ fun DraftListScreen(
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (testMode) {
                         Text(
                             "Testmodus: Es wird nichts gesendet. Auswahl, Wartezeit und Fortschritt laufen wie echt.",
@@ -416,6 +418,7 @@ fun DraftListScreen(
                             color = MaterialTheme.colorScheme.error,
                         )
                     }
+                    if (hideEmail) SmtpPrivacyNotice()
                     if (smtpCleartext) {
                         Text(
                             "SMTP ist ohne Verschlüsselung eingestellt. Passwort, Mail und Anhänge gehen im Klartext.",
@@ -441,7 +444,7 @@ fun DraftListScreen(
                         )
                     }
                     val skipped = buildList {
-                        if (plan.skippedSent > 0) add("${plan.skippedSent} bereits gesendet")
+                        if (plan.skippedSent > 0) add("${plan.skippedSent} bereits gesendet oder als Brief beauftragt")
                         if (plan.skippedNoRecipient > 0) add("${plan.skippedNoRecipient} ohne gültige Adresse")
                         if (plan.skippedHeld > 0) add("${plan.skippedHeld} mit Vorlagentext nach LLM-Ausfall (erst prüfen oder neu erzeugen)")
                         if (plan.skippedOther > 0) add("${plan.skippedOther} andere")
@@ -532,7 +535,7 @@ private fun DraftCard(
                         )
                     }
                 }
-                if (!draft.isSent || draft.sentAt == null) StatusChip(ExportService.statusLabel(draft), color)
+                if (draft.postal.order == null && (!draft.isSent || draft.sentAt == null)) StatusChip(ExportService.statusLabel(draft), color)
                 Checkbox(checked = selected, onCheckedChange = { onToggle() })
             }
             Spacer(Modifier.height(6.dp))

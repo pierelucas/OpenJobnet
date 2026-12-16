@@ -2,6 +2,8 @@ package de.pierelucas.openjobnet.letter
 
 import de.pierelucas.openjobnet.local.JobSnapshot
 import de.pierelucas.openjobnet.session.ApplicantProfile
+import de.pierelucas.openjobnet.session.ApplicationContacts
+import de.pierelucas.openjobnet.session.ContactPrivacy
 import de.pierelucas.openjobnet.session.WritingStyle
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.MockResponse
@@ -84,5 +86,70 @@ class LlmPromptTest {
         )
         assertEquals(LetterTemplates.letter(WritingStyle.Short, profile, job), result.letter)
         assertEquals(LetterTemplates.mail(WritingStyle.Short, profile, job), result.mail)
+    }
+
+    @Test
+    fun hiddenContactsProduceExactlyTheSameRequestsAsEmptyFields() = runBlocking {
+        val generator = LetterGenerator(OkHttpClient(), httpsOnly = false)
+        val config = LlmConfig(server.url("/v1").toString(), "m", "k")
+        suspend fun request(person: ApplicantProfile, privacy: ContactPrivacy): String {
+            server.enqueue(reply("### ANSCHREIBEN\nText.\n### E-MAIL\nAnbei."))
+            val contacts = ApplicationContacts(person, privacy)
+            generator.generate(config, contacts.profile, job, WritingStyle.Formal, contacts.text("Kurz schreiben."))
+            return server.takeRequest().body!!.utf8()
+        }
+        for (privacy in listOf(ContactPrivacy(true, false), ContactPrivacy(false, true), ContactPrivacy(true, true))) {
+            val empty = profile.copy(phone = if (privacy.hidePhone) "" else profile.phone,
+                email = if (privacy.hideEmail) "" else profile.email)
+            val actual = request(profile, privacy)
+            assertEquals(request(empty, ContactPrivacy()), actual)
+            assertEquals(!privacy.hidePhone, actual.contains("Telefon: 0571 1"))
+            assertEquals(!privacy.hideEmail, actual.contains("E-Mail: max@example.org"))
+            assertFalse(actual.contains("ausgeblendet"))
+            assertFalse(actual.contains("verborgen"))
+        }
+    }
+
+    @Test
+    fun removesContactCommentaryAndInventedDataInBothSections() = runBlocking {
+        server.enqueue(reply("""
+            ### ANSCHREIBEN
+            Sehr geehrter Herr Meier,
+
+            Ich arbeite gern im Team. Meine Kontaktdaten wurden ausgeblendet. Ich kenne die Küche.
+            Telefon: +49 171 1234567
+            E-Mail: erfunden@example.org
+            ### E-MAIL
+            Anbei meine Bewerbung. Aus Datenschutzgründen wurde meine E-Mail-Adresse entfernt.
+            Meine Telefonnummer ist nicht hinterlegt.
+        """.trimIndent()))
+        val result = LetterGenerator(OkHttpClient(), httpsOnly = false).generate(
+            LlmConfig(server.url("/v1").toString(), "m", "k"), profile.copy(phone = "", email = ""),
+            job, WritingStyle.Formal, "",
+        )
+        assertTrue(result.usedLlm)
+        assertTrue(result.letter.contains("Ich arbeite gern im Team. Ich kenne die Küche."))
+        assertTrue(result.mail.contains("Anbei meine Bewerbung."))
+        for (term in listOf("ausgeblendet", "Kontaktdaten", "1234567", "@", "Datenschutz", "Telefon", "hinterlegt")) {
+            assertFalse(term, (result.letter + result.mail).contains(term, ignoreCase = true))
+        }
+    }
+
+    @Test
+    fun keepsLegitimateTelephoneExperienceAndVisibleEmail() = runBlocking {
+        server.enqueue(reply("""
+            ### ANSCHREIBEN
+            Die Beratung am Telefon ist für mich keine Herausforderung. Meine Telefonnummer wurde verborgen.
+            ### E-MAIL
+            Anbei meine Bewerbung.
+            max@example.org
+        """.trimIndent()))
+        val result = LetterGenerator(OkHttpClient(), httpsOnly = false).generate(
+            LlmConfig(server.url("/v1").toString(), "m", "k"), profile.copy(phone = ""),
+            job, WritingStyle.Formal, "",
+        )
+        assertTrue(result.letter.contains("Beratung am Telefon"))
+        assertFalse(result.letter.contains("verborgen"))
+        assertTrue(result.mail.contains(profile.email))
     }
 }

@@ -3,6 +3,9 @@ package de.pierelucas.openjobnet.local
 import de.pierelucas.openjobnet.api.JobModel
 import de.pierelucas.openjobnet.api.JobContact
 import de.pierelucas.openjobnet.letter.LlmProviders
+import de.pierelucas.openjobnet.api.JobSource
+import de.pierelucas.openjobnet.postal.Postal
+import de.pierelucas.openjobnet.postal.Order
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -114,6 +117,38 @@ class BatchPlannerTest {
         )
         assertEquals(listOf(1), BatchPlanner.generationCandidates(jobs, drafts).map { it.id })
         assertEquals(1, BatchPlanner.generationWithoutAddress(jobs, drafts))
+    }
+
+    @Test
+    fun generationIsPerChannelAndIncludesJobsWithoutEmailForPost() {
+        val jobs = (1..7).map { id ->
+            JobModel(id = id, active = id != 6, contact = if (id == 1) null else JobContact(email = "test@example.org"))
+        }
+        val existing = listOf(
+            draft("mail", jobId = 2),
+            draft("post", jobId = 3).copy(postal = Postal(enabled = true)),
+            draft("sent", jobId = 4, status = DraftStatus.Sent),
+            draft("other", jobId = 5).copy(job = JobSnapshot(id = 5, source = JobSource.Jobnews)),
+            draft("letter", jobId = 7, kind = DraftKind.Letter),
+        )
+        fun ids(channel: DeliveryChannel) =
+            BatchPlanner.generationCandidates(jobs + jobs, existing, channel).map { it.id }
+        assertEquals(listOf(3, 5, 7), ids(DeliveryChannel.Email))
+        assertEquals(listOf(1, 2, 5, 7), ids(DeliveryChannel.Post))
+        assertEquals(1, BatchPlanner.generationWithoutAddress(jobs, existing))
+    }
+
+    @Test
+    fun unresolvedRealPostBlocksMailBatchButTestAndCancellationDoNot() {
+        val job = JobModel(id = 8, active = true, contact = JobContact(email = "test@example.org"))
+        val mail = draft("mail", jobId = job.id)
+        val pending = Order("ref", "user", false, 1, 100, 1)
+        for (order in listOf(pending, pending.copy(test = true), pending.copy(status = "canceled"))) {
+            val post = draft("post", jobId = job.id).copy(postal = Postal(enabled = true, order = order))
+            val blocked = order == pending
+            assertEquals(blocked, BatchPlanner.generationCandidates(listOf(job), listOf(post)).isEmpty())
+            assertEquals(blocked, BatchPlanner.plan(setOf(mail.id), listOf(mail, post), 10).toSend.isEmpty())
+        }
     }
 
     // ---- SendLimiter ----

@@ -46,9 +46,9 @@ Basis `https://api.job-server.net/v1/`. Bearer ab dem ersten authentifizierten A
 
 `jobLink` und `originalUrl` sind Text. Nicht laden. Es gibt keinen Job-Detail- und keinen Apply-Endpunkt. Die Stellenbeschreibung steht im Listenobjekt (`raw`).
 
-Empfänger nur aus `raw`, per `EmailFinder`. No-Reply, Datenschutz, eigene Jobnet-Domains und Dateiendungen werden verworfen. Immer manuell überschreibbar. Sammelaktionen überspringen Jobs ohne Adresse, mit bestehendem Entwurf oder bereits gesendeter Bewerbung derselben `job.id`.
+Empfänger nur aus `raw`, per `EmailFinder`. No-Reply, Datenschutz, eigene Jobnet-Domains und Dateiendungen werden verworfen. Immer manuell überschreibbar. Die Sammelerstellung vergleicht Quelle, Stellen-ID und Versandweg. E-Mail verlangt eine Zieladresse, Brief erlaubt fehlende Adressen. Bereits versandte Bewerbungen und ungeklärte produktive Briefaufträge sperren beide Wege bei der Sammelerstellung.
 
-Vor „Für alle Anschreiben generieren“ werden restliche Listenseiten nachgeladen (`GET`, Pause 500 ms, höchstens 50 Extra-Seiten bzw. 1000 Stellen).
+Vor „Entwürfe für alle Stellen erstellen“ werden restliche Listenseiten nachgeladen (`GET`, Pause 500 ms, höchstens 50 Extra-Seiten bzw. 1000 Stellen).
 
 ## 3. Aufbau
 

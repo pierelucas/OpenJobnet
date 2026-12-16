@@ -3,6 +3,12 @@ package de.pierelucas.openjobnet.local
 import de.pierelucas.openjobnet.api.JobModel
 import kotlinx.coroutines.delay
 
+enum class DeliveryChannel(val label: String) { Email("E-Mail"), Post("Brief") }
+
+val CoverDraft.channel get() = if (postal.enabled) DeliveryChannel.Post else DeliveryChannel.Email
+
+private fun CoverDraft.blocksOtherChannel() = isSent || (postal.locked && postal.order?.test == false)
+
 /** Limits for the batch send. Single sends are never limited. */
 object SendLimits {
     const val DEFAULT_GAP_SECONDS = 30
@@ -92,6 +98,11 @@ object BatchPlanner {
         draft.kind == DraftKind.Application && !draft.postal.enabled && !draft.isSent && !draft.templateFallback &&
             hasValidRecipient(draft)
 
+    fun blockedByPostalOrder(draft: CoverDraft, drafts: List<CoverDraft>) = drafts.any {
+        it.kind == DraftKind.Application && it.postal.enabled && it.blocksOtherChannel() &&
+            it.job.source == draft.job.source && it.job.id == draft.job.id
+    }
+
     /** Oldest first, so the order matches the order the drafts were generated in. */
     fun plan(selectedIds: Set<String>, drafts: List<CoverDraft>, maxPerRun: Int): SendPlan {
         val chosen = drafts.filter { it.id in selectedIds }.sortedBy { it.createdAt }
@@ -103,7 +114,7 @@ object BatchPlanner {
         chosen.forEach { draft ->
             when {
                 draft.kind != DraftKind.Application || draft.postal.enabled -> other++
-                draft.isSent -> sent++
+                draft.isSent || blockedByPostalOrder(draft, drafts) -> sent++
                 !hasValidRecipient(draft) -> noRecipient++
                 draft.templateFallback -> held++
                 else -> sendable += draft
@@ -124,20 +135,22 @@ object BatchPlanner {
     fun estimatedSeconds(count: Int, gapSeconds: Int): Long =
         (count - 1).coerceAtLeast(0).toLong() * gapSeconds
 
-    /**
-     * Jobs "Für alle Anschreiben generieren" works on: active, not applied yet
-     * (no application draft of any status for that job) and with a recipient.
-     */
-    fun generationCandidates(jobs: List<JobModel>, drafts: List<CoverDraft>): List<JobModel> {
-        val taken = drafts.filter { it.kind == DraftKind.Application && it.job.source == de.pierelucas.openjobnet.api.JobSource.Jobagent }.map { it.job.id }.toSet()
-        return jobs.filter { it.active && it.id !in taken && it.applyEmail != null }
+    /** A real order or a sent application blocks both channels, an open draft only its own. */
+    private fun availableJobs(jobs: List<JobModel>, drafts: List<CoverDraft>, channel: DeliveryChannel): List<JobModel> {
+        val taken = drafts.asSequence().filter {
+            it.kind == DraftKind.Application && (it.channel == channel || it.blocksOtherChannel())
+        }.map { it.job.source to it.job.id }.toSet()
+        return jobs.filter { it.active && (it.source to it.id) !in taken }.distinctBy { it.source to it.id }
     }
 
-    /** Active jobs without a draft that are left out because Jobnet has no address for them. */
-    fun generationWithoutAddress(jobs: List<JobModel>, drafts: List<CoverDraft>): Int {
-        val taken = drafts.filter { it.kind == DraftKind.Application && it.job.source == de.pierelucas.openjobnet.api.JobSource.Jobagent }.map { it.job.id }.toSet()
-        return jobs.count { it.active && it.id !in taken && it.applyEmail == null }
+    fun generationCandidates(
+        jobs: List<JobModel>, drafts: List<CoverDraft>, channel: DeliveryChannel = DeliveryChannel.Email,
+    ): List<JobModel> = availableJobs(jobs, drafts, channel).filter {
+        channel == DeliveryChannel.Post || it.applyEmail != null
     }
+
+    fun generationWithoutAddress(jobs: List<JobModel>, drafts: List<CoverDraft>): Int =
+        availableJobs(jobs, drafts, DeliveryChannel.Email).count { it.applyEmail == null }
 
     /**
      * Bulk send of existing drafts: warn when no LLM is set up and at least one mail

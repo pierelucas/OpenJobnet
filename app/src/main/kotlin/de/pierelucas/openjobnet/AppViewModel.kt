@@ -30,6 +30,7 @@ import de.pierelucas.openjobnet.letter.LlmConfig
 import de.pierelucas.openjobnet.letter.LlmProviders
 import de.pierelucas.openjobnet.letter.ResumePdf
 import de.pierelucas.openjobnet.local.CoverDraft
+import de.pierelucas.openjobnet.local.DeliveryChannel
 import de.pierelucas.openjobnet.local.BatchPlanner
 import de.pierelucas.openjobnet.local.JobPager
 import de.pierelucas.openjobnet.local.DocCategory
@@ -49,6 +50,8 @@ import de.pierelucas.openjobnet.mail.SmtpConfig
 import de.pierelucas.openjobnet.mail.SmtpSender
 import de.pierelucas.openjobnet.session.Accent
 import de.pierelucas.openjobnet.session.ApplicantProfile
+import de.pierelucas.openjobnet.session.ApplicationContacts
+import de.pierelucas.openjobnet.session.ContactPrivacy
 import de.pierelucas.openjobnet.session.LetterAccent
 import de.pierelucas.openjobnet.session.LetterFont
 import de.pierelucas.openjobnet.session.LetterTemplate
@@ -149,6 +152,7 @@ enum class BatchMode { LoadJobs, Generate, Send }
 
 data class BatchState(
     val mode: BatchMode,
+    val channel: DeliveryChannel? = null,
     val total: Int,
     val done: Int = 0,
     /** Generate: drafts created. Send: mails sent (in test mode: simulated). */
@@ -274,6 +278,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as OpenJobnetApplication
     private val store: TokenStore = app.tokenStore
     private val settings: SettingsStore = app.settings
+    var contactPrivacy by mutableStateOf(settings.contactPrivacy)
+        private set
+
+    fun updateContactPrivacy(value: ContactPrivacy) {
+        if (value == contactPrivacy) return
+        settings.contactPrivacy = value
+        contactPrivacy = value
+        dismissReview()
+    }
+
+    private fun applicationContacts() = ApplicationContacts(settings.profile(), contactPrivacy)
+
     private val secrets: SecretStore = app.secrets
     private val draftStore = DraftStore(application)
     private val documentStore = DocumentStore(application)
@@ -1869,7 +1885,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var review by mutableStateOf<Review?>(null)
         private set
 
-    class Review(val editor: EditorState, val print: PrintFile, val auth: Credentials, val price: Int?, val balance: Int?)
+    class Review(val editor: EditorState, val output: CoverDraft, val print: PrintFile, val auth: Credentials, val price: Int?, val balance: Int?)
 
     fun dismissReview() {
         review?.print?.file?.delete()
@@ -1931,7 +1947,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun preparePostal(quote: Boolean) = postalTask {
         val editor = requireNotNull(_state.value.editor)
-        val profile = settings.profile()
+        val contacts = applicationContacts()
+        val profile = contacts.profile
         val postal = editor.postal
         require(postal.enabled && !postal.locked && postal.address.valid && postal.address.confirmed) {
             "Bitte die vollständige Empfängeradresse bestätigen."
@@ -1946,6 +1963,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val resume = if (JOBNET_CV_ID in editor.attachmentIds) {
             requireNotNull(ensureResume()) { "Bitte Jobnet-Lebenslauf laden oder abwählen." }
         } else null
+        val output = contacts.draft(draft)
         val print = withContext(Dispatchers.IO) {
             var size = 0L
             val extras = editor.attachmentIds.distinct().sortedBy {
@@ -1955,7 +1973,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     else -> 2
                 }
             }.map { id ->
-                val pair = if (id == JOBNET_CV_ID) "Lebenslauf.pdf" to ExportService.resumePdfBytes(profile, resume)
+                val pair = if (id == JOBNET_CV_ID) "Lebenslauf.pdf" to ExportService.resumePdfBytes(profile, contacts.resume(resume))
                 else {
                     val doc = requireNotNull(documents[id]) { "Anlage fehlt. Bitte Auswahl prüfen." }
                     doc.name to requireNotNull(documentStore.bytesFor(doc)) { "Anlage fehlt. Bitte Auswahl prüfen." }
@@ -1964,7 +1982,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 require(size <= 12_000_000) { "Anlagen über 12 MB. Bitte verkleinern." }
                 pair
             }
-            val cover = ExportService.pdfBytes(profile, draft, PdfStyle(), extras.map { it.first }, letterAssets())
+            val cover = ExportService.pdfBytes(profile, output, PdfStyle(), extras.map { it.first }, letterAssets())
             assemble(getApplication<Application>(), cover, extras)
         }
         try {
@@ -1972,8 +1990,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val priced = quote && !demoActive && auth.configured
             val price = if (priced) withContext(Dispatchers.IO) { api.price(postal.options, print.pages) } else null
             val balance = if (priced) withContext(Dispatchers.IO) { api.balance() } else null
-            if (editor == _state.value.editor && _state.value.route == Route.DraftDetail(editor.draftId)) {
-                review = Review(editor, print, auth, price, balance)
+            if (contacts.privacy == contactPrivacy && editor == _state.value.editor && _state.value.route == Route.DraftDetail(editor.draftId)) {
+                review = Review(editor, output, print, auth, price, balance)
             } else print.file.delete()
         } catch (e: Exception) {
             print.file.delete()
@@ -1981,10 +1999,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private suspend fun recordOrder(id: String, order: Order) {
+    private suspend fun recordOrder(id: String, order: Order, output: CoverDraft? = null) {
         mutateDraft(id) {
             val sent = !order.test && order.id != null && order.status in listOf("queue", "hold", "done")
-            it.copy(postal = it.postal.copy(order = order), status = if (sent) DraftStatus.Sent else DraftStatus.Draft,
+            (output ?: it).copy(postal = it.postal.copy(order = order), status = if (sent) DraftStatus.Sent else DraftStatus.Draft,
                 sentAt = if (sent) order.created else null, error = null)
         }
         updateEditor { if (it.draftId == id) it.copy(postal = it.postal.copy(order = order)) else it }
@@ -2006,7 +2024,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val pending = Order(UUID.randomUUID().toString(), auth.user, auth.test, r.print.pages, price, System.currentTimeMillis())
         withContext(NonCancellable) {
             // Persist the reference before touching the network. A lost response must never enable a second POST.
-            recordOrder(id, pending)
+            recordOrder(id, pending, r.output)
             dismissReview()
             try {
                 val result = withContext(Dispatchers.IO) { api.submit(pending, options, bytes) }
@@ -2155,28 +2173,24 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---- Batch ----
 
-    /**
-     * "Für alle Anschreiben generieren": one draft per active, not yet applied job with an
-     * address. Nothing is sent. The drafts are sent later from the draft list.
-     */
-    fun generateForAll() {
+    fun generateForAll(channel: DeliveryChannel) {
         if (_state.value.busy || batchJob?.isActive == true) return
         batchJob = viewModelScope.launch {
             try {
                 val loaded = loadRemainingJobPages()
                 if (!loaded) return@launch
-                val candidates = BatchPlanner.generationCandidates(_state.value.jobs, _state.value.drafts)
+                val candidates = BatchPlanner.generationCandidates(_state.value.jobs, _state.value.drafts, channel)
                 val skipped = _state.value.jobs.size - candidates.size
                 if (candidates.isEmpty()) {
                     _state.update {
                         it.copy(
-                            batch = it.batch?.copy(running = false, summary = "Keine neuen Jobs mit hinterlegter E-Mail-Adresse."),
-                            info = "Keine neuen Jobs mit hinterlegter E-Mail-Adresse.",
+                            batch = it.batch?.copy(running = false, summary = "Keine neuen Stellen für ${channel.label}-Entwürfe."),
+                            info = "Keine neuen Stellen für ${channel.label}-Entwürfe.",
                         )
                     }
                     return@launch
                 }
-                runGenerateFor(candidates, skipped)
+                runGenerateFor(candidates, skipped, channel)
             } catch (cancel: CancellationException) {
                 val done = _state.value.batch?.done ?: 0
                 val total = _state.value.batch?.total ?: done
@@ -2285,10 +2299,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private suspend fun runGenerateFor(candidates: List<de.pierelucas.openjobnet.api.JobModel>, skipped: Int) {
+    private suspend fun runGenerateFor(candidates: List<de.pierelucas.openjobnet.api.JobModel>, skipped: Int, channel: DeliveryChannel) {
         _state.update {
             it.copy(
-                batch = BatchState(mode = BatchMode.Generate, total = candidates.size, skipped = skipped),
+                batch = BatchState(mode = BatchMode.Generate, channel = channel, total = candidates.size, skipped = skipped),
                 error = null,
             )
         }
@@ -2299,7 +2313,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         var stoppedByLlm = false
         for (job in candidates) {
             currentCoroutineContext().ensureActive()
-            val draft = newDraft(job, DraftKind.Application)
+            val base = newDraft(job, DraftKind.Application)
+            val draft = if (channel == DeliveryChannel.Post) {
+                val address = suggestedAddress(base.job.description, base.job.company) ?: base.postal.address
+                base.copy(postal = base.postal.copy(enabled = true, address = address))
+            } else base
             addDraft(draft)
             when (generateFor(draft.id, resolveStyle(draft.job), "", quiet = true)) {
                 GenOutcome.Ok -> created++
@@ -2318,7 +2336,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
         val rest = candidates.size - done
         val summary = buildString {
-            append("$created Entwürfe erstellt")
+            append(if (created == 1) "1 ${channel.label}-Entwurf erstellt" else "$created ${channel.label}-Entwürfe erstellt")
             if (failed > 0) append(", $failed Fehler")
             if (held > 0) {
                 append(". LLM nicht erreichbar: der letzte Entwurf enthält nur den Vorlagentext und ist nicht ")
@@ -2387,7 +2405,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     _state.update { it.copy(batch = it.batch?.copy(waitSeconds = 0)) }
                     // State may have changed while waiting (sent by hand, deleted, edited).
                     val current = _state.value.drafts.firstOrNull { it.id == planned.id }
-                    if (current == null || !BatchPlanner.isSendable(current)) {
+                    if (current == null || !BatchPlanner.isSendable(current) ||
+                        BatchPlanner.blockedByPostalOrder(current, _state.value.drafts)) {
                         skipped++
                     } else if (simulated) {
                         sent++
@@ -2452,7 +2471,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     // ---- Export ----
 
     fun export(ids: Set<String>, uri: Uri, zip: Boolean) {
-        val drafts = _state.value.drafts.filter { it.id in ids }
+        val contacts = applicationContacts()
+        val drafts = _state.value.drafts.filter { it.id in ids }.map(contacts::draft)
         if (drafts.isEmpty()) return
         viewModelScope.launch {
             _state.update { it.copy(busy = true, error = null) }
@@ -2463,7 +2483,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         if (drafts.size == 1 && !zip) {
                             out.write(
                                 ExportService.pdfBytes(
-                                    settings.profile(),
+                                    contacts.profile,
                                     drafts.first(),
                                     settings.pdfStyle(),
                                     attachmentNames(drafts.first().attachmentIds),
@@ -2471,7 +2491,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                                 ),
                             )
                         } else {
-                            ExportService.writeZip(out, drafts, settings.profile(), settings.pdfStyle(), letterAssets()) {
+                            ExportService.writeZip(out, drafts, contacts.profile, settings.pdfStyle(), letterAssets()) {
                                 attachmentNames(it.attachmentIds)
                             }
                         }
@@ -2501,7 +2521,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 withContext(Dispatchers.IO) {
                     val dir = File(getApplication<Application>().cacheDir, "exports").apply { mkdirs() }
                     val file = File(dir, "jobnet-cv.pdf")
-                    file.outputStream().use { ResumePdf.render(settings.profile(), resume, it) }
+                    val contacts = applicationContacts()
+                    file.outputStream().use { ResumePdf.render(contacts.profile, contacts.resume(resume), it) }
                     file
                 }
             }.onSuccess { file ->
@@ -2522,6 +2543,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 mailText = editor.mailText,
                 attachmentIds = editor.attachmentIds,
             )
+            val contacts = applicationContacts()
             val attachmentNames = attachmentNames(draft.attachmentIds)
             runCatching {
                 withContext(Dispatchers.IO) {
@@ -2530,8 +2552,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     val temp = File(dir, "preview-${draft.id}.pdf.tmp")
                     temp.outputStream().use {
                         DinLetter.render(
-                            settings.profile(),
-                            draft,
+                            contacts.profile,
+                            contacts.draft(draft),
                             settings.pdfStyle(),
                             it,
                             attachmentNames,
@@ -2750,7 +2772,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             runCatching {
                 withContext(Dispatchers.IO) {
                     val current = settings.profile()
-                    val sampleProfile = current.copy(
+                    val sampleProfile = ApplicationContacts(current.copy(
                         name = current.name.ifBlank { "Max Mustermann" },
                         street = current.street.ifBlank { "Musterstraße 12" },
                         zip = current.zip.ifBlank { "32423" },
@@ -2760,7 +2782,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         profileText = current.profileText.ifBlank {
                             "Ich habe drei Jahre in einer Großküche gearbeitet und kenne Hygiene- und Zeitabläufe."
                         },
-                    )
+                    ), contactPrivacy).profile
                     val variant = settings.defaultStyle ?: WritingStyle.Standard
                     val sampleJob = LetterTemplates.sampleJob(variant)
                     val draft = CoverDraft(
@@ -2813,16 +2835,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     ): GenOutcome {
         val draft = _state.value.drafts.firstOrNull { it.id == id } ?: return GenOutcome.Failed
         val result = runCatching {
-            generator.generate(llmConfig(), settings.profile(), draft.job, style, instruction)
+            val contacts = applicationContacts()
+            generator.generate(llmConfig(), contacts.profile, draft.job, style, contacts.text(instruction))
         }.getOrElse { error ->
             if (error is CancellationException) throw error
             if (!quiet) _state.update { it.copy(error = error.message ?: "Erzeugung fehlgeschlagen") }
             return GenOutcome.Failed
         }
+        val contacts = applicationContacts()
         mutateDraft(id) {
             it.copy(
-                letterText = result.letter,
-                mailText = result.mail,
+                letterText = contacts.text(result.letter),
+                mailText = contacts.text(result.mail),
                 style = style.name,
                 subject = it.subject.ifBlank { LetterTemplates.subject(it.job) },
                 updatedAt = System.currentTimeMillis(),
@@ -2902,8 +2926,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(info = "Demo-Modus: kein Mailversand, Entwurf bleibt offen") }
             return false
         }
-        val profile = settings.profile()
-        if (profile.name.isBlank()) {
+        if (settings.profile().name.isBlank()) {
             markFailed(id, "Profilname fehlt")
             _state.update { it.copy(error = "Profilname fehlt (Einstellungen)") }
             return false
@@ -2932,6 +2955,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(error = "SMTP ist nicht konfiguriert (Einstellungen)") }
             return false
         }
+        val contacts = applicationContacts()
+        val profile = contacts.profile
+        draft = contacts.draft(draft)
         // Once the mail is on its way, a cancel must not stop before the draft is marked.
         // Otherwise a sent mail would stay "open" and could go out a second time.
         return withContext(NonCancellable) { runCatching {
@@ -2950,7 +2976,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     extras += Triple(
                         "Lebenslauf.pdf",
                         "application/pdf",
-                        ExportService.resumePdfBytes(profile, ensureResume()),
+                        ExportService.resumePdfBytes(profile, contacts.resume(ensureResume())),
                     )
                 } else {
                     val document = documentsById[attachmentId] ?: return@forEach
@@ -2969,6 +2995,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 MailAttachment(ExportService.fileName(draft, "pdf"), "application/pdf", letterPdf),
             )
             extras.forEach { attachments += MailAttachment(it.first, it.second, it.third) }
+            check(contacts.privacy == contactPrivacy) { "Kontaktdaten geändert. Bitte Versand erneut prüfen." }
             smtp.send(
                 config,
                 draft.recipient,
@@ -2979,7 +3006,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }.fold(
             onSuccess = {
                 mutateDraft(id) {
-                    it.copy(status = DraftStatus.Sent, sentAt = System.currentTimeMillis(), error = null)
+                    it.copy(subject = draft.subject, letterText = draft.letterText, mailText = draft.mailText,
+                        status = DraftStatus.Sent, sentAt = System.currentTimeMillis(), error = null)
                 }
                 if (!quiet) _state.update { it.copy(info = "Bewerbung gesendet") }
                 true

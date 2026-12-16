@@ -445,6 +445,7 @@ fun SettingsScreen(
 
             }
             SettingsPages.SEND -> {
+        ContactPrivacyCard(vm.contactPrivacy, vm::updateContactPrivacy, mail = true)
         PostalSettings(vm)
         Section("E-Mail · SMTP")
         Text(
@@ -719,7 +720,7 @@ object SettingsPages {
         PROFILE -> "Absender und Angaben für den Brief"
         LETTER -> "Textvariante, PDF-Layout, Farbe, Schrift"
         LLM -> "Anbieter, Modell, API-Key"
-        SEND -> "E-Mail, Brief und Sammelversand"
+        SEND -> "Kontaktdaten, E-Mail, Brief und Sammelversand"
         APP -> "Sprache, Hinweise, Darstellung"
         else -> ""
     }

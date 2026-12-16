@@ -336,6 +336,7 @@ fun JobDetailScreen(
     applied: Boolean = false,
     llmConfigured: Boolean = true,
     smtpCleartext: Boolean = false,
+    hideEmail: Boolean = false,
     onSeen: () -> Unit,
     onApply: () -> Unit,
     onPostal: () -> Unit,
@@ -555,7 +556,7 @@ fun JobDetailScreen(
             onDismissRequest = { confirm = false },
             title = { Text(if (llmConfigured) "Bewerbung senden?" else "Ohne KI fortfahren?") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         buildString {
                             append("An: " + (primaryEmail ?: "—") + "\n\n")
@@ -571,6 +572,7 @@ fun JobDetailScreen(
                         },
                         style = MaterialTheme.typography.bodySmall,
                     )
+                    if (hideEmail) SmtpPrivacyNotice()
                     if (smtpCleartext) {
                         Text(
                             "SMTP ist ohne Verschlüsselung eingestellt. Passwort, Mail und Anhänge gehen im Klartext.",

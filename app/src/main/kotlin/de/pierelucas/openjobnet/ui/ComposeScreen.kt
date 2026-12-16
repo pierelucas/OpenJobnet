@@ -82,6 +82,8 @@ fun DraftEditorScreen(
     onAutosave: () -> Unit,
     onToggleAttachment: (String) -> Unit,
 ) {
+    val privacy = vm.contactPrivacy
+    val contacts = remember(profile, privacy) { de.pierelucas.openjobnet.session.ApplicationContacts(profile, privacy) }
     val postal = editor.postal
     val readOnly = draft.isSent || draft.postal.locked
     vm.review?.takeIf { it.editor.draftId == draft.id }?.let { PostalReview(vm, it) }
@@ -175,6 +177,11 @@ fun DraftEditorScreen(
             MessageBanner("Profilname fehlt. Ergänze ihn in den Einstellungen.", isError = true) {}
         }
         if (draft.kind == DraftKind.Application) Delivery(vm, postal, profile, readOnly, draft.job.company, draft.job.description)
+        if (!readOnly) ContactPrivacyCard(privacy, vm::updateContactPrivacy,
+            mail = draft.kind == DraftKind.Application && !postal.enabled, compact = true)
+        if (!readOnly && privacy.hideEmail && privacy.hidePhone && !profile.hasAddress) {
+            MessageBanner("Für Antworten per Post fehlt deine vollständige Anschrift im Profil.", isError = true) {}
+        }
         if (draft.kind == DraftKind.Application && !postal.enabled && !smtpReady) {
             Spacer(Modifier.height(8.dp))
             MessageBanner("SMTP ist noch nicht konfiguriert. Senden ist erst nach dem Einrichten möglich.", isError = true) {}
@@ -197,7 +204,7 @@ fun DraftEditorScreen(
         }
         Spacer(Modifier.height(10.dp))
         OutlinedTextField(
-            value = editor.subject,
+            value = if (readOnly) draft.subject else contacts.text(editor.subject),
             onValueChange = onSubject,
             label = { Text("Betreff") },
             singleLine = true,
@@ -255,7 +262,7 @@ fun DraftEditorScreen(
 
         Spacer(Modifier.height(14.dp))
         OutlinedTextField(
-            value = editor.letterText,
+            value = if (readOnly) draft.letterText else contacts.text(editor.letterText),
             onValueChange = onLetter,
             label = { Text("Anschreiben") },
             minLines = 12,
@@ -265,7 +272,7 @@ fun DraftEditorScreen(
         if (draft.kind == DraftKind.Application && !postal.enabled) {
             Spacer(Modifier.height(10.dp))
             OutlinedTextField(
-                value = editor.mailText,
+                value = if (readOnly) draft.mailText else contacts.text(editor.mailText),
                 onValueChange = onMail,
                 label = { Text("E-Mail-Text") },
                 minLines = 6,
@@ -366,7 +373,7 @@ fun DraftEditorScreen(
             onDismissRequest = { askSend = false },
             title = { Text("Jetzt senden?") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         "Empfänger: ${editor.recipient.ifBlank { "—" }}\n\n" +
                             "Gesendet wird der aktuelle Mailtext mit Anschreiben-PDF und " +
@@ -384,6 +391,7 @@ fun DraftEditorScreen(
                             color = MaterialTheme.colorScheme.error,
                         )
                     }
+                    if (privacy.hideEmail) SmtpPrivacyNotice()
                     if (smtpCleartext) {
                         Text(
                             "SMTP ist ohne Verschlüsselung eingestellt. Passwort, Mail und Anhänge gehen im Klartext.",

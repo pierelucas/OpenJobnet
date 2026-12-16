@@ -105,6 +105,7 @@ fun AppRoot(vm: AppViewModel) {
 
         val jobsListState = rememberLazyListState()
         val searchListState = rememberLazyListState()
+        var applicationTab by rememberSaveable { androidx.compose.runtime.mutableStateOf(ApplicationTab.Email) }
         var jobsTab by rememberSaveable { mutableIntStateOf(0) }
         LaunchedEffect(jobsTab, state.route) {
             if (jobsTab == 1 && state.route == Route.Jobs) vm.startJobSearch()
@@ -274,6 +275,7 @@ fun AppRoot(vm: AppViewModel) {
                             error = state.error,
                             applied = applied[route.job.source].orEmpty().any { it.job.id == route.job.id },
                             llmConfigured = state.llmEnabled && state.llmConfigured,
+                            hideEmail = vm.contactPrivacy.hideEmail,
                             smtpCleartext = state.smtpSecurity == de.pierelucas.openjobnet.session.SmtpSecurity.None,
                             onSeen = { vm.markSeen(route.job) },
                             onApply = { vm.startFromJob(route.job, DraftKind.Application, true) },
@@ -295,16 +297,20 @@ fun AppRoot(vm: AppViewModel) {
                             headers = vm.jobAdHeaders(route.url),
                         )
                         Route.Applications -> ApplicationsScreen(
+                            tab = applicationTab,
+                            onTab = { applicationTab = it },
                             applications = state.applications,
                             letters = state.letters,
                             jobs = state.jobs,
                             busy = state.busy,
                             jobsTotal = state.jobsTotal,
+                            hasMore = state.jobsNextOffset != null,
                             batchRunning = state.batch?.running == true,
                             sendGapSeconds = state.sendGapSeconds,
                             sendMaxPerRun = state.sendMaxPerRun,
                             testMode = state.demo,
                             llmConfigured = state.llmEnabled && state.llmConfigured,
+                            hideEmail = vm.contactPrivacy.hideEmail,
                             smtpCleartext = state.smtpSecurity == de.pierelucas.openjobnet.session.SmtpSecurity.None,
                             error = state.error,
                             onOpen = { vm.navigate(Route.DraftDetail(it.id)) },
@@ -613,6 +619,7 @@ private fun BatchBanner(
     onClose: () -> Unit,
 ) {
     val generating = batch.mode == BatchMode.Generate
+    val draftLabel = batch.channel?.let { "${it.label}-Entwürfe" } ?: "Entwürfe"
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -626,9 +633,9 @@ private fun BatchBanner(
                     batch.mode == BatchMode.LoadJobs && batch.running -> "Lade Stellen: ${batch.done} / ${batch.total}"
                     batch.mode == BatchMode.LoadJobs && batch.cancelled -> "Laden abgebrochen: ${batch.done} / ${batch.total}"
                     batch.mode == BatchMode.LoadJobs -> "Laden beendet: ${batch.done} / ${batch.total}"
-                    generating && batch.running -> "Generiere Entwürfe: ${batch.done} / ${batch.total}"
-                    generating && batch.cancelled -> "Generieren abgebrochen: ${batch.done} / ${batch.total}"
-                    generating -> "Generieren beendet: ${batch.done} / ${batch.total}"
+                    generating && batch.running -> "$draftLabel: ${batch.done} / ${batch.total}"
+                    generating && batch.cancelled -> "$draftLabel abgebrochen: ${batch.done} / ${batch.total}"
+                    generating -> "$draftLabel · ${batch.sent} erstellt"
                     batch.running && batch.simulated -> "Testlauf Sammelversand: ${batch.done} / ${batch.total}"
                     batch.running -> "Sammelversand: ${batch.done} / ${batch.total}"
                     batch.cancelled -> "Sammelversand abgebrochen: ${batch.done} / ${batch.total}"
@@ -641,7 +648,12 @@ private fun BatchBanner(
                 )
                 val detail = when {
                     batch.mode == BatchMode.LoadJobs -> "Nur lesende Anfragen, mit kurzer Pause zwischen den Seiten"
-                    generating -> "${batch.sent} erstellt · ${batch.failed} Fehler · ${batch.held} nur Vorlagentext · ${batch.skipped} übersprungen"
+                    generating -> buildList {
+                        if (batch.failed > 0) add("${batch.failed} Fehler")
+                        if (batch.held > 0) add("${batch.held} nur Vorlagentext")
+                        if (batch.skipped > 0) add("${batch.skipped} übersprungen")
+                        add("Kein Versand")
+                    }.joinToString(" · ")
                     else -> (if (batch.simulated) "${batch.sent} simuliert" else "${batch.sent} gesendet") +
                         " · ${batch.failed} Fehler · ${batch.skipped} übersprungen" +
                         if (batch.deferred > 0) " · ${batch.deferred} bleiben Entwurf" else ""

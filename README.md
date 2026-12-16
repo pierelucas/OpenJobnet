@@ -71,7 +71,7 @@ Die Bilder stammen aus dem Debug-Testmodus mit Fantasiedaten (Max Mustermann).
 |---|---|
 | **Stellen** | Suche nach Titel, Firma und Ort, Filter, Seiten nachladen. Bereits gesendete Bewerbungen sind markiert und fallen bei Sammelaktionen raus. |
 | **Stellenanzeige** | Die Anzeige öffnet sich in der App, nicht im Browser. |
-| **Bewerbungen** | Entwurf, 1-Klick oder „Für alle Anschreiben generieren“ (legt nur Entwürfe an, sendet nicht). Anschreiben und Bewerbungen sitzen in einem Menü. Vor dem Sammelerzeugen werden fehlende Listenseiten mit kurzer Pause nachgeladen. |
+| **Bewerbungen** | Die Reiter E-Mail, Brief und Anschreiben zeigen jeweils die Anzahl der Einträge. „Entwürfe für alle Stellen erstellen“ lässt dich vor der Erstellung zwischen E-Mail und Brief wählen. Die App lädt weitere Stellen nach und versendet dabei nichts. |
 | **Textvarianten** | Sechs Varianten plus **Automatisch** (nach Stellentitel: Ausbildung, Quereinstieg, Aushilfe/Minijob, sonst Standard). Sachlich-förmlich, Kurz & modern, und die übrigen lassen sich im Editor und in den Einstellungen wählen. |
 | **PDF-Layouts** | DIN 5008 Form A (hochgestelltes Anschriftfeld) und Form B (tiefgestellt, Fensterumschlag). Dazu fünf eigene Designs: Modern, Klassisch (Serif), Minimal, Seitenleiste (optional mit Foto) und Kompakt. Optional Akzentfarbe und Schrift; die DIN-Formen bleiben schwarz. Vorschau vor dem Versand. |
 | **Dokumente** | Jobnet-Lebenslauf, eigene Lebensläufe und weitere Anlagen, Auswahl pro Entwurf oder als Standard. Unterschrift als Bild und Bewerbungsfoto, falls hinterlegt. |
@@ -87,6 +87,20 @@ Jobnet-API  →  Stellenliste  →  Anschreiben  →  PDF  →  SMTP oder Letter
                      │              └── Anhänge: Lebenslauf, Zeugnisse, eigene Dateien
                      └── bereits beworben: Chip, aus Sammelaktionen ausgenommen
 ```
+
+## Kontaktdaten verbergen
+
+Unter **Einstellungen → Versand → Meine Kontaktdaten** oder direkt im Entwurf über **Ändern** kannst du Telefonnummer und E-Mail-Adresse einzeln verbergen. Die Auswahl wird sofort gespeichert und gilt für alle Bewerbungen per Brief und E-Mail. Deine Profildaten bleiben erhalten.
+
+Die App lässt die gewählten Angaben in Anschreiben, Mailtext und dem erzeugten Jobnet-Lebenslauf weg. Prüfe ältere Freitexte, die PDF-Vorschau und eigene Anhänge vor dem Versand. Die App verändert importierte Dokumente nicht. Für Antworten per Post sollte deine vollständige Anschrift im Profil stehen.
+
+Auch bei ausgeblendeter E-Mail kann der Empfänger deine Absenderadresse über SMTP sehen. Verwende einen anderen Absender oder ein separates Konto, wenn du deine private Adresse schützen möchtest.
+
+## Entwürfe für mehrere Stellen
+
+Für E-Mail berücksichtigt die App aktive Stellen mit E-Mail-Adresse. Für Brief berücksichtigt sie auch Stellen ohne E-Mail und ohne vollständige Postanschrift. Adressvorschläge aus dem Anzeigentext müssen vor dem Versand bestätigt werden.
+
+Pro Stelle und Versandweg legt die Sammelfunktion höchstens einen Entwurf an. So kannst du beide Varianten vorbereiten. Eine gesendete Bewerbung oder ein ungeklärter echter Briefauftrag sperrt die Stelle für weitere Sammelentwürfe. Der E-Mail-Sammelversand überspringt solche Briefaufträge ebenfalls. Briefe gibst du einzeln frei.
 
 ## Bewerbung per Brief
 

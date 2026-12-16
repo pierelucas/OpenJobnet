@@ -216,6 +216,13 @@ class SettingsStore(context: Context) {
         get() = prefs.getString(KEY_CITY, "") ?: ""
         set(value) = prefs.edit { putString(KEY_CITY, value.trim()) }
 
+    var contactPrivacy: ContactPrivacy
+        get() = ContactPrivacy(prefs.getBoolean("hide_phone", false), prefs.getBoolean("hide_email", false))
+        set(value) = prefs.edit {
+            putBoolean("hide_phone", value.hidePhone)
+            putBoolean("hide_email", value.hideEmail)
+        }
+
     var phone: String
         get() = prefs.getString(KEY_PHONE, "") ?: ""
         set(value) = prefs.edit { putString(KEY_PHONE, value.trim()) }
